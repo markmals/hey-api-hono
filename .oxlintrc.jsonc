@@ -6,6 +6,9 @@
         // The consumer resolves `@roonieone/hey-api-hono` only after `mise run consumer` installs
         // the packed tarball into a temporary copy, where tsrs type-checks it.
         "consumer/**",
+        // The examples install their own dependencies and generate their own code; until both exist,
+        // type-aware rules cannot resolve their tsconfig.json or imports.
+        "examples/**",
         // Hey API's output, committed as golden files: the generation test compares them byte for byte.
         "src/tests/fixtures/*/generated*/**",
         // Handlers written to fail type checking; types.test.ts asserts every error.
