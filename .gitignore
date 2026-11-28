@@ -1,0 +1,48 @@
+# macOS
+.DS_Store
+Thumbs.db
+
+# Editor / IDE
+.vscode/
+.idea/
+
+# pnpm dependencies. No trailing slash: worktrees may link node_modules from the main checkout.
+node_modules
+
+# tsdown's build output, and the tarball `mise run pack` writes.
+/dist/
+/artifacts/
+
+# The examples install the plugin from this checkout and generate their own code and state.
+/examples/*/package-lock.json
+/examples/*/src/generated/
+/examples/*/.wrangler/
+
+# The Workbench package link: machine-local, recreated by `mise install`.
+.workbench
+
+# mise — machine-local overrides and their lockfiles. mise.toml and mise.lock are committed.
+mise.local.toml
+mise.*.local.toml
+.mise.local.toml
+.mise/locks/mise.local/
+
+# hk — machine-local hook overrides. hk.pkl is committed.
+hk.local.pkl
+
+# Beads / Dolt files (added by bd init)
+.dolt/
+*.db
+.beads-credential-key
+.beads/proxieddb/
+*.gate.lock*
+
+# Environment: values stay local; the schema is committed.
+.env
+.env.*
+!.env.schema
+
+# Logs and temp
+*.log
+*.pid
+*.tmp

@@ -1,0 +1,7 @@
+{
+  "database": "dolt",
+  "backend": "dolt",
+  "dolt_mode": "embedded",
+  "dolt_database": "hey_api_hono",
+  "project_id": "43e9bf03-dba8-43a9-ab07-0d5589bdab64"
+}
