@@ -3,8 +3,11 @@ import type { TsDsl } from "@hey-api/openapi-ts";
 import type { GeneratedSymbol } from "../symbols.ts";
 import type { HonoPlugin } from "../types.ts";
 
-import { REQUEST_HELPERS, type RequestHelper } from "./request-helpers.ts";
-import { RESPONSE_HELPERS, type ResponseHelper } from "./response-helpers.ts";
+import { BODY_HELPERS, type BodyHelper } from "./helpers/bodies.ts";
+import { PARAMETER_HELPERS, type ParameterHelper } from "./helpers/parameters.ts";
+import { RESPONSE_TYPE_HELPERS, type ResponseTypeHelper } from "./helpers/response-types.ts";
+import { RESPONSE_HELPERS, type ResponseHelper } from "./helpers/responses.ts";
+import { VALIDATION_HELPERS, type ValidationHelper } from "./helpers/validation.ts";
 
 /** A module the generated code imports at run time. */
 export type ExternalModule =
@@ -25,11 +28,19 @@ export interface HelperContext {
 
 export type HelperBuilder = (context: HelperContext) => TsDsl;
 
-export type HelperName = RequestHelper | ResponseHelper;
+export type HelperName =
+    | ValidationHelper
+    | ParameterHelper
+    | BodyHelper
+    | ResponseTypeHelper
+    | ResponseHelper;
 
 /** Helper declarations, in the order they appear in the generated file. */
 const HELPERS: Readonly<Record<HelperName, HelperBuilder>> = {
-    ...REQUEST_HELPERS,
+    ...VALIDATION_HELPERS,
+    ...PARAMETER_HELPERS,
+    ...BODY_HELPERS,
+    ...RESPONSE_TYPE_HELPERS,
     ...RESPONSE_HELPERS,
 };
 

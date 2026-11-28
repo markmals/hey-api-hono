@@ -104,15 +104,18 @@ export function readSourceOperation(
         responses.set(key, { mediaTypes: Object.keys(response.content ?? {}), requiredHeaders });
     }
 
-    const parameters = [...(pathItem?.parameters ?? []), ...(operation.parameters ?? [])].map(
-        parameter => deref(parameter, resolveRef),
-    );
+    // An operation's parameter replaces the path's parameter of the same name and location.
+    const parameters = new Map<string, ParameterObject>();
+    for (const reference of [...(pathItem?.parameters ?? []), ...(operation.parameters ?? [])]) {
+        const parameter = deref(reference, resolveRef);
+        parameters.set(`${parameter.in}:${parameter.name}`, parameter);
+    }
 
     return {
         requestMediaTypes: requestContent.map(([mediaType]) => mediaType),
         requestSchemasAgree: new Set(requestSchemas).size <= 1,
         responses,
-        contentParameters: parameters
+        contentParameters: [...parameters.values()]
             .filter(parameter => parameter.content !== undefined)
             .map(parameter => `${parameter.in} parameter "${parameter.name}"`),
         security: operation.security ?? document.security ?? [],

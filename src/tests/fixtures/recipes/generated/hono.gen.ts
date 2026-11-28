@@ -12,13 +12,15 @@ import type { CreateRecipeErrors, CreateRecipeResponses, DeleteRecipeErrors, Get
 import { zCreateRecipeBody, zCreateRecipeHeaders, zDeleteRecipePath, zGetRecipePath, zListRecipesQuery } from './zod.gen';
 
 /**
- * A Standard Schema issue: what failed validation, and where.
+ * A Standard Schema issue: what failed validation, and where. Valibot's issues also
+ * carry `received`, the submitted value as its messages quote it.
  */
 type Issue = {
     readonly message: string;
     readonly path?: ReadonlyArray<PropertyKey | {
         readonly key: PropertyKey;
     }> | undefined;
+    readonly received?: unknown;
 };
 
 /**
@@ -43,9 +45,37 @@ type StandardSchema = {
 export type Validated<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];
 
 /**
- * Path, query or header values as `@hono/standard-validator` passes them to a schema.
+ * One issue of a `RequestValidationError`: where it is, and why.
  */
-type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
+export type ProblemIssue = {
+    readonly path: ReadonlyArray<PropertyKey>;
+    readonly message: string;
+};
+
+/**
+ * An issue as a problem document reports it, without the submitted value: Valibot's
+ * default messages end with `but received <value>` or `Received <value>`.
+ */
+function problemIssue(issue: Issue): ProblemIssue {
+    const path = (issue.path ?? []).map(segment => typeof segment === 'object' ? segment.key : segment);
+    const { message, received } = issue;
+    if (typeof received !== 'string' || !message.endsWith(received)) {
+        return { path, message };
+    }
+    const redacted = message.slice(0, -received.length).replace(/(?:,? but r|: R)eceived $/, '');
+    return { path, message: redacted };
+}
+
+function problemResponse(status: 400 | 415, target: string, issues: ReadonlyArray<ProblemIssue>): Response {
+    const title = status === 415 ? 'Unsupported Media Type' : 'Bad Request';
+    const body = JSON.stringify({
+        title,
+        status,
+        target,
+        issues
+    });
+    return new Response(body, { status, headers: { 'Content-Type': 'application/problem+json' } });
+}
 
 /**
  * A request that does not match the API description: 400 for invalid input, 415 for a body
@@ -55,29 +85,14 @@ type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | un
  */
 export class RequestValidationError extends HTTPException {
     readonly target: string;
-    readonly issues: ReadonlyArray<Issue>;
+    readonly issues: ReadonlyArray<ProblemIssue>;
     constructor(status: 400 | 415, target: string, issues: ReadonlyArray<Issue>) {
-        super(status, { message: `Invalid request ${target}`, res: problemResponse(status, target, issues) });
+        const problems = issues.map(problemIssue);
+        super(status, { message: `Invalid request ${target}`, res: problemResponse(status, target, problems) });
         this.name = 'RequestValidationError';
         this.target = target;
-        this.issues = issues;
+        this.issues = problems;
     }
-}
-
-function problemResponse(status: 400 | 415, target: string, issues: ReadonlyArray<Issue>): Response {
-    const body = {
-        title: status === 415 ? 'Unsupported Media Type' : 'Bad Request',
-        status,
-        target,
-        issues: issues.map(issue => ({ message: issue.message, path: (issue.path ?? []).map(pathKey) }))
-    };
-    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } });
-}
-
-function pathKey(segment: PropertyKey | {
-    readonly key: PropertyKey;
-}): PropertyKey {
-    return typeof segment === 'object' ? segment.key : segment;
 }
 
 /**
@@ -94,13 +109,30 @@ function rejectInvalid(result: {
 }
 
 /**
- * Wraps `schema` so it validates the decoded form of raw path, query or header strings.
+ * Path, query or header values as `@hono/standard-validator` passes them to a schema.
  */
-function decoded<S extends StandardSchema>(schema: S, decode: (raw: RawParameters) => unknown): {
+type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
+
+/**
+ * What `splitList()` returns for a delimited list sent as repeated query keys.
+ */
+const REPEATED_KEY = Symbol('repeated key');
+
+/**
+ * Wraps `schema` so it validates the decoded form of raw path, query or header strings.
+ * The raw values are copied without a prototype first, so a parameter named like an
+ * `Object.prototype` member, such as `constructor`, reads as absent when it is.
+ */
+function decoded<S extends StandardSchema>(schema: S, decode: (raw: RawParameters) => Record<string, unknown>): {
     readonly '~standard': S['~standard'];
 } {
     const standard = schema['~standard'];
-    return { '~standard': { ...standard, validate: (value: unknown) => standard.validate(decode(value as RawParameters)) } };
+    const validate = (value: unknown) => {
+        const input = decode(Object.assign(Object.create(null), value));
+        const repeated = Object.keys(input).filter(key => input[key] === REPEATED_KEY);
+        return repeated.length > 0 ? { issues: repeated.map(key => ({ message: 'Expected one value, not repeated keys', path: [key] })) } : standard.validate(input);
+    };
+    return { '~standard': { ...standard, validate } };
 }
 
 /**
@@ -130,21 +162,23 @@ function mediaTypeOf(contentType: string | null | undefined): string {
 }
 
 /**
- * Checks a JSON request body before `validate` sees it. A media type the operation does not
- * accept is a 415. A missing body is a 400 when required and `undefined` otherwise. Hono's
- * JSON validator alone would validate `{}` for both.
+ * Checks a JSON request body before `validate` sees it. An empty body is absent: a 400
+ * when the body is required, and `undefined` otherwise, whatever its `Content-Type` says.
+ * A media type the operation does not accept is a 415. Hono's JSON validator alone would
+ * validate `{}` in each of those cases.
  */
 function requestBody(mediaTypes: ReadonlyArray<string>, required: boolean, validate: MiddlewareHandler): MiddlewareHandler {
     return async (c, next) => {
-        const contentType = c.req.header('Content-Type');
-        if (contentType === undefined) {
-            if (c.req.raw.body !== null && await c.req.text() !== '') {
-                throw new RequestValidationError(415, 'json', [{ message: 'Content-Type is required' }]);
-            }
+        const text = c.req.raw.body === null ? '' : await c.req.text();
+        if (text === '') {
             if (required) {
                 throw new RequestValidationError(400, 'json', [{ message: 'Request body is required' }]);
             }
             return next();
+        }
+        const contentType = c.req.header('Content-Type');
+        if (contentType === undefined) {
+            throw new RequestValidationError(415, 'json', [{ message: 'Content-Type is required' }]);
         }
         if (!mediaTypes.includes(mediaTypeOf(contentType))) {
             throw new RequestValidationError(415, 'json', [{ message: `Expected ${mediaTypes.join(' or ')}` }]);
@@ -162,12 +196,12 @@ function requestBody(mediaTypes: ReadonlyArray<string>, required: boolean, valid
 /**
  * A JSON response: what `c.json(body, status)` returns for a body of type `T`.
  */
-type JsonResponse<T, S extends ContentfulStatusCode> = TypedResponse<JSONParsed<T>, S, 'json'>;
+type JsonResponse<T, S extends ContentfulStatusCode> = Response & TypedResponse<JSONParsed<T>, S, 'json'>;
 
 /**
  * A response without a body: what `c.body(null, status)` returns.
  */
-type EmptyResponse<S extends StatusCode> = TypedResponse<null, S, 'body'>;
+type EmptyResponse<S extends StatusCode> = Response & TypedResponse<null, S, 'body'>;
 
 /**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
@@ -204,24 +238,112 @@ function documented<T>(responses: Readonly<Record<string, T>>, status: number): 
 }
 
 /**
- * Sends each response with the media type its operation documents for the status, when the
- * handler used Hono's default for the format: `application/json` from `c.json()`, `text/plain`
- * from `c.text()` or none from `c.body()`. `c.json(problem, 404)` then goes out as
- * `application/problem+json` when that is what the document says.
+ * Whether `actual` is `expected`, or falls under it when `expected` is a range such as `image/*`.
  */
-function responseMediaTypes(mediaTypes: Readonly<Record<string, string | null>>): MiddlewareHandler {
-    return async (c, next) => {
-        await next();
-        const mediaType = documented(mediaTypes, c.res.status);
-        if (c.error !== undefined || !mediaType || uncheckedResponses.has(c.res)) {
-            return;
+function matchesMediaType(expected: string, actual: string): boolean {
+    if (expected === '*/*' || expected === actual) {
+        return true;
+    }
+    return expected.endsWith('/*') && actual.startsWith(expected.slice(0, -1));
+}
+
+/**
+ * `response` sent as `mediaType` when the handler used Hono's default for its format:
+ * `application/json` from `c.json()`, `text/plain` from `c.text()`, or none from `c.body()`.
+ * `c.json(problem, 404)` then goes out as `application/problem+json` when that is documented.
+ */
+function withMediaType(response: Response, mediaType: string): Response {
+    const contentType = response.headers.get('Content-Type');
+    if (contentType !== null && !/^(?:application\/json|text\/plain)(?:;|$)/i.test(contentType)) {
+        return response;
+    }
+    const typed = new Response(response.body, response);
+    typed.headers.set('Content-Type', contentType === null ? mediaType : contentType.replace(/^[^;]*/, mediaType));
+    return typed;
+}
+
+/**
+ * What `validateResponses` checks for one documented response.
+ */
+type ResponseRule = {
+    readonly mediaTypes: ReadonlyArray<string>;
+    readonly headers: ReadonlyArray<string>;
+    readonly schema?: StandardSchema;
+};
+
+/**
+ * A response that does not match the API description. The client receives a plain 500;
+ * `issues` says what did not match. Log it in `app.onError`.
+ */
+export class ResponseValidationError extends HTTPException {
+    readonly issues: ReadonlyArray<Issue>;
+    constructor(issues: ReadonlyArray<Issue>) {
+        super(500, { message: 'Response does not match the API description' });
+        this.name = 'ResponseValidationError';
+        this.issues = issues;
+    }
+}
+
+/**
+ * How `response` differs from the documented response `rule` describes.
+ */
+async function responseIssues(response: Response, rule: ResponseRule | undefined): Promise<ReadonlyArray<Issue>> {
+    if (rule === undefined) {
+        return [{ message: `Status ${response.status} is not documented` }];
+    }
+    const missing = rule.headers.filter(name => !response.headers.has(name));
+    if (missing.length > 0) {
+        return [{ message: `Missing header ${missing.join(', ')}` }];
+    }
+    if (rule.mediaTypes.length === 0) {
+        return response.body === null ? [] : [{ message: 'Expected no body' }];
+    }
+    if (response.body === null) {
+        return [{ message: 'Expected a body' }];
+    }
+    const mediaType = mediaTypeOf(response.headers.get('Content-Type'));
+    if (!rule.mediaTypes.some(expected => matchesMediaType(expected, mediaType))) {
+        return [{ message: `Unexpected media type ${mediaType}` }];
+    }
+    if (rule.schema === undefined) {
+        return [];
+    }
+    let body: unknown;
+    try {
+        body = await response.clone().json();
+    }
+    catch {
+        return [{ message: 'Body is not JSON' }];
+    }
+    const result = await rule.schema['~standard'].validate(body);
+    return result.issues ?? [];
+}
+
+/**
+ * Wraps a handler so each response it returns goes out as its operation documents it:
+ * with the documented media type and, given `rules`, checked against the documented
+ * response. It inspects the handler's own return value rather than `c.res`, which Hono
+ * replaces with a copy once middleware has read it, so `uncheckedResponse()` stays
+ * recognizable and untouched.
+ */
+function respond<C>(handler: (c: C) => Response | Promise<Response>, options: {
+    readonly mediaTypes?: Readonly<Record<string, string | null>>;
+    readonly rules?: Readonly<Record<string, ResponseRule>>;
+}): (c: C) => Promise<Response> {
+    return async (c: C) => {
+        const returned = await handler(c);
+        if (uncheckedResponses.has(returned)) {
+            return returned;
         }
-        const contentType = c.res.headers.get('Content-Type');
-        if (contentType === null || /^(?:application\/json|text\/plain)(?:;|$)/i.test(contentType)) {
-            const response = new Response(c.res.body, c.res);
-            response.headers.set('Content-Type', contentType === null ? mediaType : contentType.replace(/^[^;]*/, mediaType));
-            c.res = response;
+        const mediaType = options.mediaTypes === undefined ? undefined : documented(options.mediaTypes, returned.status);
+        const response = mediaType ? withMediaType(returned, mediaType) : returned;
+        if (options.rules !== undefined) {
+            const issues = await responseIssues(response, documented(options.rules, response.status));
+            if (issues.length > 0) {
+                throw new ResponseValidationError(issues);
+            }
         }
+        return response;
     };
 }
 
@@ -380,8 +502,8 @@ export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E
     const app = new Hono<E>();
     const middleware = options.middleware ?? (() => []);
     app.get('/recipes', every(...middleware(operations.listRecipes)), sValidator('query', listRecipesQuery, rejectInvalid), handlers.listRecipes);
-    app.post('/recipes', every(...middleware(operations.createRecipe)), sValidator('header', createRecipeHeaders, rejectInvalid), requestBody(['application/json'], true, sValidator('json', zCreateRecipeBody, rejectInvalid)), responseMediaTypes({ 201: null, 422: 'application/problem+json' }), handlers.createRecipe);
-    app.delete('/recipes/:id', every(...middleware(operations.deleteRecipe)), sValidator('param', deleteRecipePath, rejectInvalid), responseMediaTypes({ 204: null, 404: 'application/problem+json' }), handlers.deleteRecipe);
-    app.get('/recipes/:id', every(...middleware(operations.getRecipe)), sValidator('param', getRecipePath, rejectInvalid), responseMediaTypes({ 200: null, 404: 'application/problem+json' }), handlers.getRecipe);
+    app.post('/recipes', every(...middleware(operations.createRecipe)), sValidator('header', createRecipeHeaders, rejectInvalid), requestBody(['application/json'], true, sValidator('json', zCreateRecipeBody, rejectInvalid)), respond(handlers.createRecipe, { mediaTypes: { 201: null, 422: 'application/problem+json' } }));
+    app.delete('/recipes/:id', every(...middleware(operations.deleteRecipe)), sValidator('param', deleteRecipePath, rejectInvalid), respond(handlers.deleteRecipe, { mediaTypes: { 204: null, 404: 'application/problem+json' } }));
+    app.get('/recipes/:id', every(...middleware(operations.getRecipe)), sValidator('param', getRecipePath, rejectInvalid), respond(handlers.getRecipe, { mediaTypes: { 200: null, 404: 'application/problem+json' } }));
     return app;
 }

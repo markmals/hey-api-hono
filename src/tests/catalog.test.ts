@@ -1,6 +1,9 @@
+import { Hono } from "hono";
+import { cors } from "hono/cors";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { createApp, lastSearch, reset } from "./fixtures/catalog/app.ts";
+import { createApp, handlers, lastSearch, reset } from "./fixtures/catalog/app.ts";
+import { createRoutes, uncheckedResponse } from "./fixtures/catalog/generated/hono.gen.ts";
 
 const app = createApp();
 const authorized = { "X-Api-Key": "secret" };
@@ -50,11 +53,27 @@ describe("query and header serialization styles", () => {
         expect((await request("/items?inStock=false")).status).toBe(410);
     });
 
+    it("rejects repeated keys for a comma-separated list", async () => {
+        const response = await request("/items?ids=1&ids=2");
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({ issues: [{ path: ["ids"] }] });
+    });
+
     it("ignores a deepObject __proto__ key instead of polluting prototypes", async () => {
         const response = await request("/items?price[__proto__]=1&price[min]=2");
         expect(response.status).toBe(200);
         expect(lastSearch.query).toEqual({ price: { min: 2 } });
         expect(({} as Record<string, unknown>).min).toBeUndefined();
+    });
+
+    it("never reads Object.prototype members as parameters or decoders", async () => {
+        const response = await request(
+            "/items?price[hasOwnProperty]=x&price[toString]=1&price[min]=2",
+        );
+        expect(response.status).toBe(200);
+        expect(lastSearch.query).toEqual({ price: { min: 2 } });
+        expect((await request("/items?constructor=x")).status).toBe(200);
+        expect(lastSearch.query).toEqual({ constructor: "x" });
     });
 });
 
@@ -79,13 +98,12 @@ describe("security middleware", () => {
 
 describe("request bodies", () => {
     it("passes an absent optional body to the handler as undefined", async () => {
-        const response = await request("/items?dryRun=false", {
-            method: "POST",
-            headers: authorized,
-        });
-        expect(response.status).toBe(400);
-        expect(response.headers.get("Content-Type")).toBe("application/problem+json");
-        expect(await response.json()).toEqual({ title: "An item is required" });
+        for (const headers of [authorized, { ...authorized, "Content-Type": "application/json" }]) {
+            const response = await request("/items?dryRun=false", { method: "POST", headers });
+            expect(response.status).toBe(400);
+            expect(response.headers.get("Content-Type")).toBe("application/problem+json");
+            expect(await response.json()).toEqual({ title: "An item is required" });
+        }
     });
 
     it("requires a documented +json media type", async () => {
@@ -102,6 +120,17 @@ describe("responses", () => {
         const response = await request("/items/OLD-0001", { headers: authorized });
         expect(response.status).toBe(302);
         expect(response.headers.get("Location")).toBe("/items/ABC-0001");
+    });
+
+    it("answers a documented redirect with a body of its documented type", async () => {
+        const response = await send("POST", "/items?dryRun=false", {
+            sku: "ABC-0001",
+            name: "Lamp",
+            price: 25,
+        });
+        expect(response.status).toBe(303);
+        expect(response.headers.get("Location")).toBe("/items/ABC-0001");
+        expect(await response.json()).toMatchObject({ sku: "ABC-0001", name: "Lamp" });
     });
 
     it("sends each text response with its documented media type", async () => {
@@ -139,6 +168,27 @@ describe("responses", () => {
             "GET, PUT, PATCH, OPTIONS",
         ]);
     });
+
+    it("sends an unchecked response untouched, even behind middleware that reads the response", async () => {
+        const wrapped = new Hono();
+        wrapped.use("*", cors());
+        wrapped.route(
+            "/",
+            createRoutes({
+                ...handlers,
+                itemLabel: () => uncheckedResponse(new Response("teapot", { status: 418 })),
+                postItems: () => uncheckedResponse(new Response(null, { status: 418 })),
+            }),
+        );
+        const label = await wrapped.request("/items/ABC-0001/label", { headers: authorized });
+        expect([label.status, await label.text()]).toEqual([418, "teapot"]);
+        expect(label.headers.get("Content-Type")).toBe("text/plain;charset=UTF-8");
+        const created = await wrapped.request("/items?dryRun=false", {
+            method: "POST",
+            headers: authorized,
+        });
+        expect([created.status, created.headers.get("Content-Type")]).toEqual([418, null]);
+    });
 });
 
 describe("runtime response validation", () => {
@@ -167,6 +217,17 @@ describe("runtime response validation", () => {
             name: "no-location",
             price: 1,
         });
+        expect(response.status).toBe(500);
+    });
+
+    it("turns a documented body that is missing into a 500", async () => {
+        const wrapped = new Hono();
+        // The handler type forbids this response; the cast exercises the runtime check behind it.
+        wrapped.route(
+            "/",
+            createRoutes({ ...handlers, itemImage: c => c.body(null, 200) as never }),
+        );
+        const response = await wrapped.request("/items/ABC-0001/image", { headers: authorized });
         expect(response.status).toBe(500);
     });
 

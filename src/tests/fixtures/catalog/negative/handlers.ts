@@ -41,3 +41,23 @@ export const textForBinary = {
     ...handlers,
     itemImage: c => c.text("image", 200), // expect-error TS2322
 } satisfies RouteHandlers;
+
+export const missingBinaryBody = {
+    ...handlers,
+    itemImage: c => c.body(null, 200), // expect-error TS2322
+} satisfies RouteHandlers;
+
+export const informationalDefault = {
+    ...handlers,
+    postItems: c => c.json({ title: "Early" }, 103), // expect-error TS2322
+} satisfies RouteHandlers;
+
+export const wrongRedirectBody = {
+    ...handlers,
+    postItems: c => c.json({ title: "Exists" }, 303), // expect-error TS2322
+} satisfies RouteHandlers;
+
+export const textOutsideEnum = {
+    ...handlers,
+    health: c => c.text("down", 200), // expect-error TS2322
+} satisfies RouteHandlers;

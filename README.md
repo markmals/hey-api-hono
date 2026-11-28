@@ -99,36 +99,36 @@ The same `export default app` runs on Cloudflare Workers, Bun and Deno, and on N
 
 ## What the types guarantee
 
-`c.req.valid()` exposes only the request parts the operation documents (`param`, `query`, `header`, `json`), typed as what validation outputs: a query parameter declared as an integer with a default is a `number`, never `string | undefined`. An optional request body is `undefined` when the client sends none.
+`c.req.valid()` exposes only the request parts the operation documents (`param`, `query`, `header`, `json`), typed as what validation outputs: a query parameter declared as an integer with a default is a `number`, never `string | undefined`. An optional request body is `undefined` when the client sends none, or an empty one.
 
 A handler's return type is the union of its documented responses, each correlating a status code with a body type and a format:
 
-| The document says                     | The handler returns                                         |
-| ------------------------------------- | ----------------------------------------------------------- |
-| `200` with an `application/json` body | `c.json(body, 200)` with a body of the documented type      |
-| `4XX` with a body                     | `c.json(body, status)` for any 4XX status not listed alone  |
-| `default` with a body                 | `c.json(body, status)` for any status no other response has |
-| `204`, or any status without content  | `c.body(null, 204)`                                         |
-| `302` without content                 | `c.redirect(location, 302)` or `c.body(null, 302)`          |
-| a `text/*` body                       | `c.text(text, status)`                                      |
-| any other body, such as `image/png`   | `c.body(data, status)`                                      |
+| The document says                     | The handler returns                                                       |
+| ------------------------------------- | ------------------------------------------------------------------------- |
+| `200` with an `application/json` body | `c.json(body, 200)` with a body of the documented type                    |
+| `4XX` with a body                     | `c.json(body, status)` for any 4XX status not listed alone                |
+| `default` with a body                 | `c.json(body, status)` for any 2XX–5XX status no other response has       |
+| `204`, or any status without content  | `c.body(null, 204)`                                                       |
+| `302` without content                 | `c.redirect(location, 302)` or `c.body(null, 302)`                        |
+| a `text/*` body                       | `c.text(text, status)`, with text of the documented type, such as an enum |
+| any other body, such as `image/png`   | `c.body(data, status)` with data, never `null`                            |
 
 These fail to compile: a missing or unknown handler, a status the operation does not document, a body of the wrong type for its status, the wrong helper for the documented format, a raw `Response`, and reading a request part as the wrong type. Always pass the status: Hono infers an omitted one from the declared responses, while sending 200 at run time.
 
-For a response no typed helper can describe, such as a stream or a proxied `fetch()` result, return `uncheckedResponse(response)`. It is the only way to return an arbitrary `Response`, and the generated routes leave it untouched.
+For a response no typed helper can describe, such as a stream or a proxied `fetch()` result, return `uncheckedResponse(response)`. It is the only way to return an arbitrary `Response`, and the generated routes send it untouched, whatever middleware runs around them.
 
 ## Requests
 
 Before validation, the generated routes decode each parameter by its OpenAPI serialization: numbers and booleans are converted only when the whole string is one (`5px` and `0x10` stay strings and fail validation), and lists and objects are rebuilt from their style.
 
-| Location | Supported                                                                                                                                          |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| path     | `simple` scalars and lists                                                                                                                         |
-| query    | `form` scalars and lists (repeated keys, or comma-separated without `explode`), `spaceDelimited`, `pipeDelimited`, `deepObject` objects of scalars |
-| header   | `simple` scalars and lists; names match case-insensitively                                                                                         |
-| body     | JSON media types, including `+json` suffixes; required or optional                                                                                 |
+| Location | Supported                                                                                                                                                         |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| path     | `simple` scalars and lists                                                                                                                                        |
+| query    | `form` scalars and lists (repeated keys with `explode`, one comma-separated value without it), `spaceDelimited`, `pipeDelimited`, `deepObject` objects of scalars |
+| header   | `simple` scalars and lists; names match case-insensitively                                                                                                        |
+| body     | JSON media types, including `+json` suffixes; required or optional                                                                                                |
 
-A request that does not match the document is rejected before the handler runs, with an `application/problem+json` response that lists where each problem is and why, and never echoes the submitted values:
+A request that does not match the document is rejected before the handler runs, with an `application/problem+json` response that lists where each problem is and why. It never echoes the submitted values, including from Valibot's default messages, which quote them.
 
 ```json
 {
@@ -139,7 +139,7 @@ A request that does not match the document is rejected before the handler runs, 
 }
 ```
 
-Invalid parameters or bodies, malformed JSON and a missing required body are 400; a body whose media type the operation does not accept is 415. Each is a `RequestValidationError`, an `HTTPException` with `status`, `target` and `issues`, so `app.onError` can respond differently:
+Invalid parameters or bodies, malformed JSON, a missing required body, and repeated keys for a list documented as one delimited value are 400; a body whose media type the operation does not accept is 415. Each is a `RequestValidationError`, an `HTTPException` with `status`, `target` and the same `issues` as the response, so `app.onError` can respond differently:
 
 ```ts
 import { RequestValidationError } from "./generated/hono.gen";
@@ -156,7 +156,7 @@ app.onError((error, c) => {
 
 When the document gives a status one media type that differs from what Hono's helper sets, the generated routes apply it: a `404` documented as `application/problem+json` goes out as `application/problem+json` although the handler called `c.json()`, and a `text/csv` response written with `c.text()` keeps its charset but becomes `text/csv`.
 
-With `validateResponses: true`, a response that does not match the documented response for its status (an undocumented status, a missing required header, the wrong media type, or a JSON body that breaks that status's schema) becomes a 500 `ResponseValidationError` whose `issues` say what went wrong. Each status is checked against its own schema, not against a union of the operation's responses. Response bodies must reference schemas in `components/schemas`, or be an operation's only success response, so the plugin can find their validators.
+With `validateResponses: true`, a response that does not match the documented response for its status (an undocumented status, a missing required header, a missing or unexpected body, the wrong media type, or a JSON body that breaks that status's schema) becomes a 500 `ResponseValidationError` whose `issues` say what went wrong. Each status is checked against its own schema, not against a union of the operation's responses. Response bodies must reference schemas in `components/schemas`, or be an operation's only success response, so the plugin can find their validators. A JSON response documented without a schema is checked for its media type only.
 
 ## Middleware and security
 
@@ -197,7 +197,7 @@ Generation stops with an error naming each operation the plugin cannot serve fai
 - request bodies that are not JSON (forms, multipart, text, binary), and JSON media types of one body with different schemas;
 - `HEAD` operations, which Hono answers with the `GET` route; `TRACE` operations, which the Fetch standard forbids;
 - path templates that share a segment with other text, such as `/files/{name}.{extension}`, and templates that match the same requests;
-- informational (1XX) responses, and bodies on statuses that cannot have one.
+- informational (1XX) responses, bodies on statuses that cannot have one, and 3XX JSON bodies that do not reference `components/schemas`, which `@hey-api/typescript` generates no type for.
 
 These are served, with limits:
 

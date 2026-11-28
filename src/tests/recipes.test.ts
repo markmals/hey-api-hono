@@ -250,4 +250,14 @@ describe("the same handlers with Valibot schemas", () => {
             issues: [{ path: ["id"] }],
         });
     });
+
+    it("never echoes a submitted value that Valibot's message would quote", async () => {
+        const response = await send("/api/recipes?difficulty=secret-token");
+        expect(response.status).toBe(400);
+        const text = await response.text();
+        expect(text).not.toContain("secret-token");
+        expect(JSON.parse(text)).toMatchObject({
+            issues: [{ path: ["difficulty"], message: expect.stringContaining("Expected") }],
+        });
+    });
 });

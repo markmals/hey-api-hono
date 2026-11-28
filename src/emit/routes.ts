@@ -10,8 +10,10 @@ import type { Runtime } from "./runtime.ts";
 export interface RouteCode {
     readonly operation: RouteOperation;
     readonly handler: GeneratedSymbol;
-    /** Request validators, then response middleware, in the order they run. */
+    /** Request validators, in the order they run. */
     readonly middleware: ReadonlyArray<Expression>;
+    /** The options of `respond()`, which then wraps the handler. */
+    readonly respond?: Expression;
 }
 
 /**
@@ -163,16 +165,17 @@ export function emitRoutes(
     const hono = runtime.external("hono", "Hono");
     const every = runtime.external("hono/combine", "every");
     // HEAD and TRACE operations are reported as unsupported, so every method left has a shorthand.
-    const registrations = routes.map(({ operation, middleware }) =>
-        $("app")
+    const registrations = routes.map(({ operation, middleware, respond }) => {
+        const handler = $("handlers").attr(operation.id);
+        return $("app")
             .attr(operation.method)
             .call(
                 $.literal(operation.honoPath),
                 $(every).call($.spread($("middleware").call($(operations).attr(operation.id)))),
                 ...middleware,
-                $("handlers").attr(operation.id),
-            ),
-    );
+                respond ? $(runtime.use("respond")).call(handler, respond) : handler,
+            );
+    });
 
     plugin.node(
         $.func(plugin.symbol("createRoutes"))

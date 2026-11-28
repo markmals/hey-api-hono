@@ -52,6 +52,11 @@ paths:
                   in: query
                   schema:
                       type: boolean
+                - name: constructor
+                  in: query
+                  description: Named like an Object.prototype member, which decoding must not read.
+                  schema:
+                      type: string
                 - name: X-Trace
                   in: header
                   schema:
@@ -99,6 +104,17 @@ paths:
                                 $ref: "#/components/schemas/Item"
                 "204":
                     description: Nothing was created, as requested.
+                "303":
+                    description: An item with this SKU exists already.
+                    headers:
+                        Location:
+                            required: true
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Item"
                 default:
                     description: An unexpected problem.
                     content:
@@ -233,6 +249,18 @@ paths:
                     description: Free-form metadata, with no schema.
                     content:
                         application/vnd.catalog.metadata+json: {}
+    /health:
+        get:
+            operationId: health
+            security: []
+            responses:
+                "200":
+                    description: The service is up.
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                                enum: [ok]
 components:
     securitySchemes:
         apiKey:

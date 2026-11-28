@@ -5,20 +5,22 @@ import { type Context, type Env, Hono, type MiddlewareHandler, type TypedRespons
 import { every } from 'hono/combine';
 import { HTTPException } from 'hono/http-exception';
 import type { BlankEnv, BlankInput } from 'hono/types';
-import type { ClientErrorStatusCode, ContentfulStatusCode, RedirectStatusCode, StatusCode, SuccessStatusCode } from 'hono/utils/http-status';
+import type { ClientErrorStatusCode, ContentfulStatusCode, RedirectStatusCode, ServerErrorStatusCode, StatusCode, SuccessStatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
-import type { FeaturedItemsResponses, GetItemResponses, ItemMetadataResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
+import type { FeaturedItemsResponses, GetItemResponses, HealthResponses, Item, ItemLabelResponses, ItemMetadataResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
 import { zGetItemPath, zItem, zItemImagePath, zItemLabelPath, zItemLabelQuery, zItemList, zItemMetadataPath, zItemOptionsPath, zPostItemsBody, zPostItemsQuery, zProblem, zReplaceItemBody, zReplaceItemPath, zSearchItemsHeaders, zSearchItemsQuery, zSearchItemsResponse, zUpdateItemBody, zUpdateItemPath } from './zod.gen';
 
 /**
- * A Standard Schema issue: what failed validation, and where.
+ * A Standard Schema issue: what failed validation, and where. Valibot's issues also
+ * carry `received`, the submitted value as its messages quote it.
  */
 type Issue = {
     readonly message: string;
     readonly path?: ReadonlyArray<PropertyKey | {
         readonly key: PropertyKey;
     }> | undefined;
+    readonly received?: unknown;
 };
 
 /**
@@ -43,9 +45,37 @@ type StandardSchema = {
 export type Validated<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];
 
 /**
- * Path, query or header values as `@hono/standard-validator` passes them to a schema.
+ * One issue of a `RequestValidationError`: where it is, and why.
  */
-type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
+export type ProblemIssue = {
+    readonly path: ReadonlyArray<PropertyKey>;
+    readonly message: string;
+};
+
+/**
+ * An issue as a problem document reports it, without the submitted value: Valibot's
+ * default messages end with `but received <value>` or `Received <value>`.
+ */
+function problemIssue(issue: Issue): ProblemIssue {
+    const path = (issue.path ?? []).map(segment => typeof segment === 'object' ? segment.key : segment);
+    const { message, received } = issue;
+    if (typeof received !== 'string' || !message.endsWith(received)) {
+        return { path, message };
+    }
+    const redacted = message.slice(0, -received.length).replace(/(?:,? but r|: R)eceived $/, '');
+    return { path, message: redacted };
+}
+
+function problemResponse(status: 400 | 415, target: string, issues: ReadonlyArray<ProblemIssue>): Response {
+    const title = status === 415 ? 'Unsupported Media Type' : 'Bad Request';
+    const body = JSON.stringify({
+        title,
+        status,
+        target,
+        issues
+    });
+    return new Response(body, { status, headers: { 'Content-Type': 'application/problem+json' } });
+}
 
 /**
  * A request that does not match the API description: 400 for invalid input, 415 for a body
@@ -55,29 +85,14 @@ type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | un
  */
 export class RequestValidationError extends HTTPException {
     readonly target: string;
-    readonly issues: ReadonlyArray<Issue>;
+    readonly issues: ReadonlyArray<ProblemIssue>;
     constructor(status: 400 | 415, target: string, issues: ReadonlyArray<Issue>) {
-        super(status, { message: `Invalid request ${target}`, res: problemResponse(status, target, issues) });
+        const problems = issues.map(problemIssue);
+        super(status, { message: `Invalid request ${target}`, res: problemResponse(status, target, problems) });
         this.name = 'RequestValidationError';
         this.target = target;
-        this.issues = issues;
+        this.issues = problems;
     }
-}
-
-function problemResponse(status: 400 | 415, target: string, issues: ReadonlyArray<Issue>): Response {
-    const body = {
-        title: status === 415 ? 'Unsupported Media Type' : 'Bad Request',
-        status,
-        target,
-        issues: issues.map(issue => ({ message: issue.message, path: (issue.path ?? []).map(pathKey) }))
-    };
-    return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/problem+json' } });
-}
-
-function pathKey(segment: PropertyKey | {
-    readonly key: PropertyKey;
-}): PropertyKey {
-    return typeof segment === 'object' ? segment.key : segment;
 }
 
 /**
@@ -94,13 +109,30 @@ function rejectInvalid(result: {
 }
 
 /**
- * Wraps `schema` so it validates the decoded form of raw path, query or header strings.
+ * Path, query or header values as `@hono/standard-validator` passes them to a schema.
  */
-function decoded<S extends StandardSchema>(schema: S, decode: (raw: RawParameters) => unknown): {
+type RawParameters = Readonly<Record<string, string | ReadonlyArray<string> | undefined>>;
+
+/**
+ * What `splitList()` returns for a delimited list sent as repeated query keys.
+ */
+const REPEATED_KEY = Symbol('repeated key');
+
+/**
+ * Wraps `schema` so it validates the decoded form of raw path, query or header strings.
+ * The raw values are copied without a prototype first, so a parameter named like an
+ * `Object.prototype` member, such as `constructor`, reads as absent when it is.
+ */
+function decoded<S extends StandardSchema>(schema: S, decode: (raw: RawParameters) => Record<string, unknown>): {
     readonly '~standard': S['~standard'];
 } {
     const standard = schema['~standard'];
-    return { '~standard': { ...standard, validate: (value: unknown) => standard.validate(decode(value as RawParameters)) } };
+    const validate = (value: unknown) => {
+        const input = decode(Object.assign(Object.create(null), value));
+        const repeated = Object.keys(input).filter(key => input[key] === REPEATED_KEY);
+        return repeated.length > 0 ? { issues: repeated.map(key => ({ message: 'Expected one value, not repeated keys', path: [key] })) } : standard.validate(input);
+    };
+    return { '~standard': { ...standard, validate } };
 }
 
 /**
@@ -126,17 +158,21 @@ function asBoolean(value: unknown): unknown {
 }
 
 /**
- * The items of one delimited value. A repeated key stays a list of strings for the schema to reject.
+ * The items of one delimited value. Repeated keys are not that serialization, so they
+ * become `REPEATED_KEY`, which `decoded()` reports.
  */
-function splitList(value: string | ReadonlyArray<string> | undefined, separator: string | RegExp): ReadonlyArray<string> | undefined {
-    return typeof value === 'string' ? value.split(separator) : value;
+function splitList(value: string | ReadonlyArray<string> | undefined, separator: string | RegExp): ReadonlyArray<string> | typeof REPEATED_KEY | undefined {
+    if (typeof value === 'string') {
+        return value.split(separator);
+    }
+    return value === undefined ? undefined : REPEATED_KEY;
 }
 
 /**
- * Decodes every item of a list.
+ * Decodes every item of a list, and passes anything else through.
  */
-function mapList(value: ReadonlyArray<string> | undefined, decode: (item: string) => unknown): unknown {
-    return value === undefined ? undefined : value.map(decode);
+function mapList(value: unknown, decode: (item: string) => unknown): unknown {
+    return Array.isArray(value) ? value.map(decode) : value;
 }
 
 /**
@@ -149,7 +185,7 @@ function deepObject(raw: RawParameters, name: string, decoders: Readonly<Record<
     for (const [key, value] of Object.entries(raw)) {
         const property = key.startsWith(`${name}[`) && key.endsWith(']') ? key.slice(name.length + 1, -1) : undefined;
         if (property !== undefined && property !== '__proto__') {
-            const decode = decoders[property];
+            const decode = Object.hasOwn(decoders, property) ? decoders[property] : undefined;
             result[property] = decode ? decode(value) : value;
             found = true;
         }
@@ -165,21 +201,23 @@ function mediaTypeOf(contentType: string | null | undefined): string {
 }
 
 /**
- * Checks a JSON request body before `validate` sees it. A media type the operation does not
- * accept is a 415. A missing body is a 400 when required and `undefined` otherwise. Hono's
- * JSON validator alone would validate `{}` for both.
+ * Checks a JSON request body before `validate` sees it. An empty body is absent: a 400
+ * when the body is required, and `undefined` otherwise, whatever its `Content-Type` says.
+ * A media type the operation does not accept is a 415. Hono's JSON validator alone would
+ * validate `{}` in each of those cases.
  */
 function requestBody(mediaTypes: ReadonlyArray<string>, required: boolean, validate: MiddlewareHandler): MiddlewareHandler {
     return async (c, next) => {
-        const contentType = c.req.header('Content-Type');
-        if (contentType === undefined) {
-            if (c.req.raw.body !== null && await c.req.text() !== '') {
-                throw new RequestValidationError(415, 'json', [{ message: 'Content-Type is required' }]);
-            }
+        const text = c.req.raw.body === null ? '' : await c.req.text();
+        if (text === '') {
             if (required) {
                 throw new RequestValidationError(400, 'json', [{ message: 'Request body is required' }]);
             }
             return next();
+        }
+        const contentType = c.req.header('Content-Type');
+        if (contentType === undefined) {
+            throw new RequestValidationError(415, 'json', [{ message: 'Content-Type is required' }]);
         }
         if (!mediaTypes.includes(mediaTypeOf(contentType))) {
             throw new RequestValidationError(415, 'json', [{ message: `Expected ${mediaTypes.join(' or ')}` }]);
@@ -197,27 +235,27 @@ function requestBody(mediaTypes: ReadonlyArray<string>, required: boolean, valid
 /**
  * A JSON response: what `c.json(body, status)` returns for a body of type `T`.
  */
-type JsonResponse<T, S extends ContentfulStatusCode> = TypedResponse<JSONParsed<T>, S, 'json'>;
+type JsonResponse<T, S extends ContentfulStatusCode> = Response & TypedResponse<JSONParsed<T>, S, 'json'>;
 
 /**
- * A text response: what `c.text(text, status)` returns.
+ * A text response: what `c.text(text, status)` returns for text of type `T`.
  */
-type TextResponse<S extends ContentfulStatusCode> = TypedResponse<string, S, 'text'>;
+type TextResponse<T, S extends ContentfulStatusCode> = Response & TypedResponse<T extends string ? T : string, S, 'text'>;
 
 /**
- * Any other body: what `c.body(data, status)` returns.
+ * Any other body: what `c.body(data, status)` returns, for data that is not `null`.
  */
-type BodyResponse<S extends ContentfulStatusCode> = TypedResponse<unknown, S, 'body'>;
+type BodyResponse<S extends ContentfulStatusCode> = Response & TypedResponse<NonNullable<unknown>, S, 'body'>;
 
 /**
  * A response without a body: what `c.body(null, status)` returns.
  */
-type EmptyResponse<S extends StatusCode> = TypedResponse<null, S, 'body'>;
+type EmptyResponse<S extends StatusCode> = Response & TypedResponse<null, S, 'body'>;
 
 /**
  * A redirect: what `c.redirect(location, status)` returns.
  */
-type RedirectResponse<S extends RedirectStatusCode> = TypedResponse<undefined, S, 'redirect'>;
+type RedirectResponse<S extends RedirectStatusCode> = Response & TypedResponse<undefined, S, 'redirect'>;
 
 /**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
@@ -264,29 +302,22 @@ function matchesMediaType(expected: string, actual: string): boolean {
 }
 
 /**
- * Sends each response with the media type its operation documents for the status, when the
- * handler used Hono's default for the format: `application/json` from `c.json()`, `text/plain`
- * from `c.text()` or none from `c.body()`. `c.json(problem, 404)` then goes out as
- * `application/problem+json` when that is what the document says.
+ * `response` sent as `mediaType` when the handler used Hono's default for its format:
+ * `application/json` from `c.json()`, `text/plain` from `c.text()`, or none from `c.body()`.
+ * `c.json(problem, 404)` then goes out as `application/problem+json` when that is documented.
  */
-function responseMediaTypes(mediaTypes: Readonly<Record<string, string | null>>): MiddlewareHandler {
-    return async (c, next) => {
-        await next();
-        const mediaType = documented(mediaTypes, c.res.status);
-        if (c.error !== undefined || !mediaType || uncheckedResponses.has(c.res)) {
-            return;
-        }
-        const contentType = c.res.headers.get('Content-Type');
-        if (contentType === null || /^(?:application\/json|text\/plain)(?:;|$)/i.test(contentType)) {
-            const response = new Response(c.res.body, c.res);
-            response.headers.set('Content-Type', contentType === null ? mediaType : contentType.replace(/^[^;]*/, mediaType));
-            c.res = response;
-        }
-    };
+function withMediaType(response: Response, mediaType: string): Response {
+    const contentType = response.headers.get('Content-Type');
+    if (contentType !== null && !/^(?:application\/json|text\/plain)(?:;|$)/i.test(contentType)) {
+        return response;
+    }
+    const typed = new Response(response.body, response);
+    typed.headers.set('Content-Type', contentType === null ? mediaType : contentType.replace(/^[^;]*/, mediaType));
+    return typed;
 }
 
 /**
- * What `validateResponse()` checks for one documented response.
+ * What `validateResponses` checks for one documented response.
  */
 type ResponseRule = {
     readonly mediaTypes: ReadonlyArray<string>;
@@ -308,21 +339,8 @@ export class ResponseValidationError extends HTTPException {
 }
 
 /**
- * Checks each response against the documented responses of its operation.
+ * How `response` differs from the documented response `rule` describes.
  */
-function validateResponse(rules: Readonly<Record<string, ResponseRule>>): MiddlewareHandler {
-    return async (c, next) => {
-        await next();
-        if (c.error !== undefined || uncheckedResponses.has(c.res)) {
-            return;
-        }
-        const issues = await responseIssues(c.res, documented(rules, c.res.status));
-        if (issues.length > 0) {
-            throw new ResponseValidationError(issues);
-        }
-    };
-}
-
 async function responseIssues(response: Response, rule: ResponseRule | undefined): Promise<ReadonlyArray<Issue>> {
     if (rule === undefined) {
         return [{ message: `Status ${response.status} is not documented` }];
@@ -333,6 +351,9 @@ async function responseIssues(response: Response, rule: ResponseRule | undefined
     }
     if (rule.mediaTypes.length === 0) {
         return response.body === null ? [] : [{ message: 'Expected no body' }];
+    }
+    if (response.body === null) {
+        return [{ message: 'Expected a body' }];
     }
     const mediaType = mediaTypeOf(response.headers.get('Content-Type'));
     if (!rule.mediaTypes.some(expected => matchesMediaType(expected, mediaType))) {
@@ -352,12 +373,41 @@ async function responseIssues(response: Response, rule: ResponseRule | undefined
     return result.issues ?? [];
 }
 
+/**
+ * Wraps a handler so each response it returns goes out as its operation documents it:
+ * with the documented media type and, given `rules`, checked against the documented
+ * response. It inspects the handler's own return value rather than `c.res`, which Hono
+ * replaces with a copy once middleware has read it, so `uncheckedResponse()` stays
+ * recognizable and untouched.
+ */
+function respond<C>(handler: (c: C) => Response | Promise<Response>, options: {
+    readonly mediaTypes?: Readonly<Record<string, string | null>>;
+    readonly rules?: Readonly<Record<string, ResponseRule>>;
+}): (c: C) => Promise<Response> {
+    return async (c: C) => {
+        const returned = await handler(c);
+        if (uncheckedResponses.has(returned)) {
+            return returned;
+        }
+        const mediaType = options.mediaTypes === undefined ? undefined : documented(options.mediaTypes, returned.status);
+        const response = mediaType ? withMediaType(returned, mediaType) : returned;
+        if (options.rules !== undefined) {
+            const issues = await responseIssues(response, documented(options.rules, response.status));
+            if (issues.length > 0) {
+                throw new ResponseValidationError(issues);
+            }
+        }
+        return response;
+    };
+}
+
 const searchItemsQuery = decoded(zSearchItemsQuery, raw => ({
     ids: mapList(splitList(raw.ids, ','), asNumber),
     words: splitList(raw.words, ' '),
     colors: splitList(raw.colors, '|'),
     price: deepObject(raw, 'price', { min: asNumber, max: asNumber }),
-    inStock: asBoolean(raw.inStock)
+    inStock: asBoolean(raw.inStock),
+    constructor: raw.constructor
 }));
 
 const searchItemsHeaders = decoded(zSearchItemsHeaders, raw => ({ 'X-Trace': splitList(raw['x-trace'], /\s*,\s*/) }));
@@ -397,7 +447,7 @@ export type PostItemsInput = {
 /**
  * The documented responses of `postItems`.
  */
-export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<(PostItemsResponses & PostItemsErrors)['default'], Exclude<ContentfulStatusCode, 201 | 204>> | UncheckedResponse;
+export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<Item, 303> | JsonResponse<(PostItemsResponses & PostItemsErrors)['default'], Exclude<SuccessStatusCode | RedirectStatusCode | ClientErrorStatusCode | ServerErrorStatusCode, 201 | 204 | 205 | 303 | 304>> | UncheckedResponse;
 
 /**
  * Handles `POST /items`.
@@ -517,7 +567,7 @@ export type ItemLabelInput = {
 /**
  * The documented responses of `itemLabel`.
  */
-export type ItemLabelResult = TextResponse<200> | TextResponse<203> | UncheckedResponse;
+export type ItemLabelResult = TextResponse<ItemLabelResponses[200], 200> | TextResponse<ItemLabelResponses[203], 203> | UncheckedResponse;
 
 /**
  * Handles `GET /items/{sku}/label`.
@@ -567,11 +617,22 @@ export type ItemMetadataResult = JsonResponse<ItemMetadataResponses[200], 200> |
 export type ItemMetadataHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:sku/metadata', ItemMetadataInput>) => ItemMetadataResult | Promise<ItemMetadataResult>;
 
 /**
+ * The documented responses of `health`.
+ */
+export type HealthResult = TextResponse<HealthResponses[200], 200> | UncheckedResponse;
+
+/**
+ * Handles `GET /health`.
+ */
+export type HealthHandler<E extends Env = BlankEnv> = (c: Context<E, '/health', BlankInput>) => HealthResult | Promise<HealthResult>;
+
+/**
  * One handler per operation of the API description, keyed by operation id.
  */
 export type RouteHandlers<E extends Env = BlankEnv> = {
     featuredItems: FeaturedItemsHandler<E>;
     getItem: GetItemHandler<E>;
+    health: HealthHandler<E>;
     itemImage: ItemImageHandler<E>;
     itemLabel: ItemLabelHandler<E>;
     itemMetadata: ItemMetadataHandler<E>;
@@ -587,6 +648,12 @@ export type RouteHandlers<E extends Env = BlankEnv> = {
  * states them. The generated routes never authenticate: enforce `security` in middleware.
  */
 export const operations = {
+    health: {
+        id: 'health',
+        method: 'GET',
+        path: '/health',
+        security: []
+    },
     searchItems: {
         id: 'searchItems',
         method: 'GET',
@@ -672,59 +739,66 @@ export type RouteOptions<E extends Env = BlankEnv> = {
 export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E>, options: RouteOptions<E> = {}): Hono<E> {
     const app = new Hono<E>();
     const middleware = options.middleware ?? (() => []);
-    app.get('/items', every(...middleware(operations.searchItems)), sValidator('query', searchItemsQuery, rejectInvalid), sValidator('header', searchItemsHeaders, rejectInvalid), validateResponse({ 200: {
-            mediaTypes: ['application/json'],
-            headers: [],
-            schema: zSearchItemsResponse
-        }, '4XX': {
-            mediaTypes: ['application/problem+json'],
-            headers: [],
-            schema: zProblem
-        } }), responseMediaTypes({ 200: null, '4XX': 'application/problem+json' }), handlers.searchItems);
-    app.post('/items', every(...middleware(operations.postItems)), sValidator('query', postItemsQuery, rejectInvalid), requestBody(['application/json'], false, sValidator('json', zPostItemsBody, rejectInvalid)), validateResponse({
-        201: {
-            mediaTypes: ['application/json'],
-            headers: ['Location'],
-            schema: zItem
-        },
-        204: { mediaTypes: [], headers: [] },
-        default: {
-            mediaTypes: ['application/problem+json'],
-            headers: [],
-            schema: zProblem
-        }
-    }), responseMediaTypes({
-        201: null,
-        204: null,
-        default: 'application/problem+json'
-    }), handlers.postItems);
-    app.get('/items/featured', every(...middleware(operations.featuredItems)), validateResponse({ '2XX': {
-            mediaTypes: ['application/json'],
-            headers: [],
-            schema: zItemList
-        } }), handlers.featuredItems);
-    app.get('/items/:sku', every(...middleware(operations.getItem)), sValidator('param', getItemPath, rejectInvalid), validateResponse({
-        200: {
-            mediaTypes: ['application/json'],
-            headers: [],
-            schema: zItem
-        },
-        302: { mediaTypes: [], headers: [] },
-        404: { mediaTypes: [], headers: [] }
-    }), handlers.getItem);
-    app.options('/items/:sku', every(...middleware(operations.itemOptions)), sValidator('param', itemOptionsPath, rejectInvalid), validateResponse({ 204: { mediaTypes: [], headers: [] } }), handlers.itemOptions);
-    app.patch('/items/:sku', every(...middleware(operations.updateItem)), sValidator('param', updateItemPath, rejectInvalid), requestBody(['application/merge-patch+json'], true, sValidator('json', zUpdateItemBody, rejectInvalid)), validateResponse({ 200: {
-            mediaTypes: ['application/json'],
-            headers: [],
-            schema: zItem
-        } }), handlers.updateItem);
-    app.put('/items/:sku', every(...middleware(operations.replaceItem)), sValidator('param', replaceItemPath, rejectInvalid), requestBody(['application/json'], true, sValidator('json', zReplaceItemBody, rejectInvalid)), validateResponse({ 200: {
-            mediaTypes: ['application/json'],
-            headers: [],
-            schema: zItem
-        } }), handlers.replaceItem);
-    app.get('/items/:sku/image', every(...middleware(operations.itemImage)), sValidator('param', itemImagePath, rejectInvalid), validateResponse({ 200: { mediaTypes: ['image/png'], headers: [] } }), responseMediaTypes({ 200: 'image/png' }), handlers.itemImage);
-    app.get('/items/:sku/label', every(...middleware(operations.itemLabel)), sValidator('param', itemLabelPath, rejectInvalid), sValidator('query', itemLabelQuery, rejectInvalid), validateResponse({ 200: { mediaTypes: ['text/plain'], headers: [] }, 203: { mediaTypes: ['text/csv'], headers: [] } }), responseMediaTypes({ 200: null, 203: 'text/csv' }), handlers.itemLabel);
-    app.get('/items/:sku/metadata', every(...middleware(operations.itemMetadata)), sValidator('param', itemMetadataPath, rejectInvalid), validateResponse({ 200: { mediaTypes: ['application/vnd.catalog.metadata+json'], headers: [] } }), responseMediaTypes({ 200: 'application/vnd.catalog.metadata+json' }), handlers.itemMetadata);
+    app.get('/health', every(...middleware(operations.health)), respond(handlers.health, { rules: { 200: { mediaTypes: ['text/plain'], headers: [] } } }));
+    app.get('/items', every(...middleware(operations.searchItems)), sValidator('query', searchItemsQuery, rejectInvalid), sValidator('header', searchItemsHeaders, rejectInvalid), respond(handlers.searchItems, { mediaTypes: { 200: null, '4XX': 'application/problem+json' }, rules: { 200: {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zSearchItemsResponse
+            }, '4XX': {
+                mediaTypes: ['application/problem+json'],
+                headers: [],
+                schema: zProblem
+            } } }));
+    app.post('/items', every(...middleware(operations.postItems)), sValidator('query', postItemsQuery, rejectInvalid), requestBody(['application/json'], false, sValidator('json', zPostItemsBody, rejectInvalid)), respond(handlers.postItems, { mediaTypes: {
+            201: null,
+            204: null,
+            303: null,
+            default: 'application/problem+json'
+        }, rules: {
+            201: {
+                mediaTypes: ['application/json'],
+                headers: ['Location'],
+                schema: zItem
+            },
+            204: { mediaTypes: [], headers: [] },
+            303: {
+                mediaTypes: ['application/json'],
+                headers: ['Location'],
+                schema: zItem
+            },
+            default: {
+                mediaTypes: ['application/problem+json'],
+                headers: [],
+                schema: zProblem
+            }
+        } }));
+    app.get('/items/featured', every(...middleware(operations.featuredItems)), respond(handlers.featuredItems, { rules: { '2XX': {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zItemList
+            } } }));
+    app.get('/items/:sku', every(...middleware(operations.getItem)), sValidator('param', getItemPath, rejectInvalid), respond(handlers.getItem, { rules: {
+            200: {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zItem
+            },
+            302: { mediaTypes: [], headers: [] },
+            404: { mediaTypes: [], headers: [] }
+        } }));
+    app.options('/items/:sku', every(...middleware(operations.itemOptions)), sValidator('param', itemOptionsPath, rejectInvalid), respond(handlers.itemOptions, { rules: { 204: { mediaTypes: [], headers: [] } } }));
+    app.patch('/items/:sku', every(...middleware(operations.updateItem)), sValidator('param', updateItemPath, rejectInvalid), requestBody(['application/merge-patch+json'], true, sValidator('json', zUpdateItemBody, rejectInvalid)), respond(handlers.updateItem, { rules: { 200: {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zItem
+            } } }));
+    app.put('/items/:sku', every(...middleware(operations.replaceItem)), sValidator('param', replaceItemPath, rejectInvalid), requestBody(['application/json'], true, sValidator('json', zReplaceItemBody, rejectInvalid)), respond(handlers.replaceItem, { rules: { 200: {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zItem
+            } } }));
+    app.get('/items/:sku/image', every(...middleware(operations.itemImage)), sValidator('param', itemImagePath, rejectInvalid), respond(handlers.itemImage, { mediaTypes: { 200: 'image/png' }, rules: { 200: { mediaTypes: ['image/png'], headers: [] } } }));
+    app.get('/items/:sku/label', every(...middleware(operations.itemLabel)), sValidator('param', itemLabelPath, rejectInvalid), sValidator('query', itemLabelQuery, rejectInvalid), respond(handlers.itemLabel, { mediaTypes: { 200: null, 203: 'text/csv' }, rules: { 200: { mediaTypes: ['text/plain'], headers: [] }, 203: { mediaTypes: ['text/csv'], headers: [] } } }));
+    app.get('/items/:sku/metadata', every(...middleware(operations.itemMetadata)), sValidator('param', itemMetadataPath, rejectInvalid), respond(handlers.itemMetadata, { mediaTypes: { 200: 'application/vnd.catalog.metadata+json' }, rules: { 200: { mediaTypes: ['application/vnd.catalog.metadata+json'], headers: [] } } }));
     return app;
 }

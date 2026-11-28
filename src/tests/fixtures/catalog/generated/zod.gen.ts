@@ -44,7 +44,8 @@ export const zSearchItemsQuery = z.object({
         max: z.number().optional(),
         currency: z.string().optional()
     }).optional(),
-    inStock: z.boolean().optional()
+    inStock: z.boolean().optional(),
+    constructor: z.string().optional()
 });
 
 /**
@@ -133,3 +134,8 @@ export const zItemImageResponse = z.string();
 export const zItemMetadataPath = z.object({
     sku: z.string()
 });
+
+/**
+ * The service is up.
+ */
+export const zHealthResponse = z.enum(['ok']);

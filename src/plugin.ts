@@ -88,7 +88,8 @@ export const handler: HonoPlugin["Handler"] = ({ plugin }) => {
             routes.push({
                 operation: route,
                 handler: handlerType.handler,
-                middleware: [...request.middleware, ...response.middleware],
+                middleware: request.middleware,
+                ...(response.respond && { respond: response.respond }),
             });
         },
         { order: "declarations" },

@@ -45,6 +45,10 @@ export type SearchItemsData = {
             currency?: string;
         };
         inStock?: boolean;
+        /**
+         * Named like an Object.prototype member, which decoding must not read.
+         */
+        constructor?: string;
     };
     url: '/items';
 };
@@ -250,3 +254,19 @@ export type ItemMetadataResponses = {
      */
     200: unknown;
 };
+
+export type HealthData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/health';
+};
+
+export type HealthResponses = {
+    /**
+     * The service is up.
+     */
+    200: 'ok';
+};
+
+export type HealthResponse = HealthResponses[keyof HealthResponses];

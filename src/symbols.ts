@@ -51,6 +51,16 @@ export class GeneratedSymbols {
         });
     }
 
+    /** `@hey-api/typescript`'s type for a component, such as `#/components/schemas/Recipe`. */
+    componentType(ref: string): GeneratedSymbol | undefined {
+        return this.#plugin.querySymbol({
+            artifact: "types",
+            category: "type",
+            resource: "definition",
+            resourceId: ref,
+        });
+    }
+
     /**
      * `@hey-api/typescript`'s map from status code to body type: `responses` holds the 2XX
      * responses, `errors` the 4XX and 5XX ones, and `default` lands in either.

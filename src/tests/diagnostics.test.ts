@@ -212,8 +212,39 @@ describe("generation stops with a diagnostic", () => {
             },
             "GET /a: response 204: HTTP does not allow a body with this status",
         ],
+        [
+            "a redirect with an inline JSON schema",
+            {
+                "/a": {
+                    get: {
+                        responses: {
+                            ...ok,
+                            "303": {
+                                description: "See other",
+                                content: { "application/json": { schema: { type: "object" } } },
+                            },
+                        },
+                    },
+                },
+            },
+            "GET /a: response 303: @hey-api/typescript generates no type for this body",
+        ],
     ])("for %s", async (_, paths, message) => {
         expect(await generate(document(paths))).toContain(message);
+    });
+
+    it("not for a content parameter an operation overrides with a schema", async () => {
+        const contentId = {
+            name: "id",
+            in: "path",
+            required: true,
+            content: { "application/json": { schema: { type: "string" } } },
+        };
+        const schemaId = { name: "id", in: "path", required: true, schema: { type: "string" } };
+        const paths = {
+            "/a/{id}": { parameters: [contentId], get: { parameters: [schemaId], responses: ok } },
+        };
+        expect(await generate(document(paths))).toBeUndefined();
     });
 
     it("lists every problem at once", async () => {

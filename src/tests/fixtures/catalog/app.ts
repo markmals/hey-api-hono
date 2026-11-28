@@ -30,6 +30,11 @@ export const handlers = {
         const body = c.req.valid("json");
         if (c.req.valid("query").dryRun) return c.body(null, 204);
         if (body === undefined) return c.json({ title: "An item is required" }, 400);
+        const existing = items.get(body.sku);
+        if (existing !== undefined) {
+            c.header("Location", `/items/${existing.sku}`);
+            return c.json(existing, 303);
+        }
         const item = touch(body);
         items.set(item.sku, item);
         if (item.name !== "no-location") c.header("Location", `/items/${item.sku}`);
@@ -75,6 +80,8 @@ export const handlers = {
     itemImage: c => c.body(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), 200),
 
     itemMetadata: c => c.json({ sku: c.req.valid("param").sku, tags: ["lamp"], weight: 1.5 }, 200),
+
+    health: c => c.text("ok", 200),
 } satisfies RouteHandlers;
 
 const requireApiKey: MiddlewareHandler = async (c, next) => {
