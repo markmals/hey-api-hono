@@ -130,8 +130,8 @@ depends = ["pack"]
 # could reach the package's own node_modules or tsconfig.json instead of the installed tarball. The
 # app runs with code generation from strings disabled, the restriction a strict Content Security
 # Policy imposes, so the generated server must not need eval() or new Function().
-# HONO_VERSION swaps in another Hono release, such as a release candidate the peer range does not
-# cover yet: `HONO_VERSION=5.0.0-rc.1 mise run consumer`.
+# HONO_VERSION swaps in another Hono release: `HONO_VERSION=5.0.0-rc.1 mise run consumer`.
+# `--legacy-peer-deps` because @hono/standard-validator's peer range admits no prereleases.
 run = '''
 consumer="$(mktemp -d)"
 trap 'rm -rf "$consumer"' EXIT

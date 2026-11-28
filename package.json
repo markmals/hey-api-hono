@@ -51,7 +51,7 @@
     "peerDependencies": {
         "@hey-api/openapi-ts": "^0.99.0",
         "@hono/standard-validator": "^0.4.1",
-        "hono": "^4.11.2"
+        "hono": "^4.11.2 || ^5.0.0-rc.1"
     },
     "packageManager": "pnpm@12.21.0",
     "engines": {

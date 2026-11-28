@@ -152,6 +152,8 @@ app.onError((error, c) => {
 });
 ```
 
+Hono 5 calls `onError` like middleware: write `app.onError(c => …)` and read the error from `c.error`.
+
 ## Responses
 
 When the document gives a status one media type that differs from what Hono's helper sets, the generated routes apply it: a `404` documented as `application/problem+json` goes out as `application/problem+json` although the handler called `c.json()`, and a `text/csv` response written with `c.text()` keeps its charset but becomes `text/csv`.
@@ -201,14 +203,14 @@ The client's request types follow what the routes decode: path, query and header
 
 ## Compatibility
 
-| Package                    | Versions                                                                                  |
-| -------------------------- | ----------------------------------------------------------------------------------------- |
-| `@hey-api/openapi-ts`      | 0.99 (Hey API changes its plugin API between minor versions)                              |
-| `hono`                     | 4.11.2 and later 4.x; 5.0.0-rc.1 passes the same end-to-end check, outside the peer range |
-| `@hono/standard-validator` | 0.4                                                                                       |
-| Schema plugins             | Hey API's `zod` (Zod 4) and `valibot` (Valibot 1) plugins                                 |
-| OpenAPI                    | 3.0 and 3.1                                                                               |
-| Node.js                    | 22.18 and later, for generation                                                           |
+| Package                    | Versions                                                                                                                                                                                                                       |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `@hey-api/openapi-ts`      | 0.99 (Hey API changes its plugin API between minor versions)                                                                                                                                                                   |
+| `hono`                     | 4.11.2 and later 4.x, and 5 from 5.0.0-rc.1. With npm, installing the Hono 5 release candidate next to `@hono/standard-validator` 0.4 needs `--legacy-peer-deps`, because that package's peer range does not admit prereleases |
+| `@hono/standard-validator` | 0.4                                                                                                                                                                                                                            |
+| Schema plugins             | Hey API's `zod` (Zod 4) and `valibot` (Valibot 1) plugins                                                                                                                                                                      |
+| OpenAPI                    | 3.0 and 3.1                                                                                                                                                                                                                    |
+| Node.js                    | 22.18 and later, for generation                                                                                                                                                                                                |
 
 ## Known limitations
 

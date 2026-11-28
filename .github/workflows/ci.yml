@@ -42,12 +42,11 @@ jobs:
             - uses: jdx/mise-action@v5
             - run: mise run consumer
 
-    # The peer range covers Hono 4. The next major's release candidate is checked too, so the
-    # range can widen as soon as it is released; its result does not block a merge.
-    hono-next-consumer:
-        name: Hono 5 release candidate consumer
+    # The peer range covers Hono 4 and 5, so the consumer also runs against Hono 5. Its stable
+    # release is not out yet, so this pins the release candidate; move it to 5.x once it ships.
+    hono-5-consumer:
+        name: Hono 5 consumer
         runs-on: ubuntu-latest
-        continue-on-error: true
         env:
             HONO_VERSION: 5.0.0-rc.1
         steps:
