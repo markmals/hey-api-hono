@@ -13,6 +13,10 @@ export const zItem = zNewItem.and(z.object({
     updatedAt: z.iso.datetime()
 }));
 
+export const zReservation = z.object({
+    id: z.string()
+});
+
 export const zItemPatch = z.object({
     name: z.string().optional(),
     price: z.number().gte(0).optional()
@@ -130,6 +134,15 @@ export const zItemImagePath = z.object({
  * The image.
  */
 export const zItemImageResponse = z.string();
+
+export const zReserveItemPath = z.object({
+    sku: z.string()
+});
+
+/**
+ * The reservation was accepted and will be confirmed later.
+ */
+export const zReserveItemResponse = zReservation;
 
 export const zItemMetadataPath = z.object({
     sku: z.string()

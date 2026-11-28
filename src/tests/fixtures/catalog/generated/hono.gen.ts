@@ -8,8 +8,8 @@ import type { BlankEnv, BlankInput } from 'hono/types';
 import type { ClientErrorStatusCode, ContentfulStatusCode, RedirectStatusCode, ServerErrorStatusCode, StatusCode, SuccessStatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
-import type { FeaturedItemsResponses, GetItemResponses, HealthResponses, Item, ItemLabelResponses, ItemMetadataResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
-import { zGetItemPath, zItem, zItemImagePath, zItemLabelPath, zItemLabelQuery, zItemList, zItemMetadataPath, zItemOptionsPath, zPostItemsBody, zPostItemsQuery, zProblem, zReplaceItemBody, zReplaceItemPath, zSearchItemsHeaders, zSearchItemsQuery, zSearchItemsResponse, zUpdateItemBody, zUpdateItemPath } from './zod.gen';
+import type { FeaturedItemsResponses, GetItemResponses, HealthResponses, Item, ItemLabelResponses, ItemMetadataResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, ReserveItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
+import { zGetItemPath, zItem, zItemImagePath, zItemLabelPath, zItemLabelQuery, zItemList, zItemMetadataPath, zItemOptionsPath, zPostItemsBody, zPostItemsQuery, zProblem, zReplaceItemBody, zReplaceItemPath, zReservation, zReserveItemPath, zSearchItemsHeaders, zSearchItemsQuery, zSearchItemsResponse, zUpdateItemBody, zUpdateItemPath } from './zod.gen';
 
 /**
  * A Standard Schema issue: what failed validation, and where. Valibot's issues also
@@ -258,6 +258,22 @@ type EmptyResponse<S extends StatusCode> = Response & TypedResponse<null, S, 'bo
 type RedirectResponse<S extends RedirectStatusCode> = Response & TypedResponse<undefined, S, 'redirect'>;
 
 /**
+ * Never a real response: its `~omittedStatus` property cannot be satisfied. Hono sends 200
+ * when `c.json()`, `c.text()` or `c.body()` is called without a status, but types the call
+ * with the status the handler's return type expects, such as 202. These variants add 200
+ * to that expectation, so omitting the status compiles only where 200 is documented.
+ */
+type OmittedStatus = (Response & TypedResponse<never, 200, 'json'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<never, 200, 'text'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<null, 200, 'body'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<never, 200, 'body'> & {
+    readonly '~omittedStatus': never;
+});
+
+/**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
  */
 export type UncheckedResponse = Response & {
@@ -425,7 +441,7 @@ export type SearchItemsInput = {
 /**
  * The documented responses of `searchItems`.
  */
-export type SearchItemsResult = JsonResponse<SearchItemsResponses[200], 200> | JsonResponse<SearchItemsErrors['4XX'], ClientErrorStatusCode> | UncheckedResponse;
+export type SearchItemsResult = JsonResponse<SearchItemsResponses[200], 200> | JsonResponse<SearchItemsErrors['4XX'], ClientErrorStatusCode> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items`.
@@ -447,7 +463,7 @@ export type PostItemsInput = {
 /**
  * The documented responses of `postItems`.
  */
-export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<Item, 303> | JsonResponse<(PostItemsResponses & PostItemsErrors)['default'], Exclude<SuccessStatusCode | RedirectStatusCode | ClientErrorStatusCode | ServerErrorStatusCode, 201 | 204 | 205 | 303 | 304>> | UncheckedResponse;
+export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<Item, 303> | JsonResponse<(PostItemsResponses & PostItemsErrors)['default'], Exclude<SuccessStatusCode | RedirectStatusCode | ClientErrorStatusCode | ServerErrorStatusCode, 201 | 204 | 205 | 303 | 304>> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `POST /items`.
@@ -457,7 +473,7 @@ export type PostItemsHandler<E extends Env = BlankEnv> = (c: Context<E, '/items'
 /**
  * The documented responses of `featuredItems`.
  */
-export type FeaturedItemsResult = JsonResponse<FeaturedItemsResponses['2XX'], Exclude<SuccessStatusCode, 204 | 205>> | UncheckedResponse;
+export type FeaturedItemsResult = JsonResponse<FeaturedItemsResponses['2XX'], Exclude<SuccessStatusCode, 204 | 205>> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items/featured`.
@@ -478,7 +494,7 @@ export type GetItemInput = {
 /**
  * The documented responses of `getItem`.
  */
-export type GetItemResult = JsonResponse<GetItemResponses[200], 200> | EmptyResponse<302> | RedirectResponse<302> | EmptyResponse<404> | UncheckedResponse;
+export type GetItemResult = JsonResponse<GetItemResponses[200], 200> | EmptyResponse<302> | RedirectResponse<302> | EmptyResponse<404> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items/{sku}`.
@@ -499,7 +515,7 @@ export type ItemOptionsInput = {
 /**
  * The documented responses of `itemOptions`.
  */
-export type ItemOptionsResult = EmptyResponse<204> | UncheckedResponse;
+export type ItemOptionsResult = EmptyResponse<204> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `OPTIONS /items/{sku}`.
@@ -521,7 +537,7 @@ export type UpdateItemInput = {
 /**
  * The documented responses of `updateItem`.
  */
-export type UpdateItemResult = JsonResponse<UpdateItemResponses[200], 200> | UncheckedResponse;
+export type UpdateItemResult = JsonResponse<UpdateItemResponses[200], 200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `PATCH /items/{sku}`.
@@ -543,7 +559,7 @@ export type ReplaceItemInput = {
 /**
  * The documented responses of `replaceItem`.
  */
-export type ReplaceItemResult = JsonResponse<ReplaceItemResponses[200], 200> | UncheckedResponse;
+export type ReplaceItemResult = JsonResponse<ReplaceItemResponses[200], 200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `PUT /items/{sku}`.
@@ -567,7 +583,7 @@ export type ItemLabelInput = {
 /**
  * The documented responses of `itemLabel`.
  */
-export type ItemLabelResult = TextResponse<ItemLabelResponses[200], 200> | TextResponse<ItemLabelResponses[203], 203> | UncheckedResponse;
+export type ItemLabelResult = TextResponse<ItemLabelResponses[200], 200> | TextResponse<ItemLabelResponses[203], 203> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items/{sku}/label`.
@@ -588,12 +604,33 @@ export type ItemImageInput = {
 /**
  * The documented responses of `itemImage`.
  */
-export type ItemImageResult = BodyResponse<200> | UncheckedResponse;
+export type ItemImageResult = BodyResponse<200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items/{sku}/image`.
  */
 export type ItemImageHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:sku/image', ItemImageInput>) => ItemImageResult | Promise<ItemImageResult>;
+
+const reserveItemPath = decoded(zReserveItemPath, raw => ({ sku: raw.sku }));
+
+/**
+ * The validated request of `reserveItem`.
+ */
+export type ReserveItemInput = {
+    out: {
+        param: Validated<typeof reserveItemPath>;
+    };
+};
+
+/**
+ * The documented responses of `reserveItem`.
+ */
+export type ReserveItemResult = JsonResponse<ReserveItemResponses[202], 202> | OmittedStatus | UncheckedResponse;
+
+/**
+ * Handles `POST /items/{sku}/reservations`.
+ */
+export type ReserveItemHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:sku/reservations', ReserveItemInput>) => ReserveItemResult | Promise<ReserveItemResult>;
 
 const itemMetadataPath = decoded(zItemMetadataPath, raw => ({ sku: raw.sku }));
 
@@ -609,7 +646,7 @@ export type ItemMetadataInput = {
 /**
  * The documented responses of `itemMetadata`.
  */
-export type ItemMetadataResult = JsonResponse<ItemMetadataResponses[200], 200> | UncheckedResponse;
+export type ItemMetadataResult = JsonResponse<ItemMetadataResponses[200], 200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /items/{sku}/metadata`.
@@ -619,7 +656,7 @@ export type ItemMetadataHandler<E extends Env = BlankEnv> = (c: Context<E, '/ite
 /**
  * The documented responses of `health`.
  */
-export type HealthResult = TextResponse<HealthResponses[200], 200> | UncheckedResponse;
+export type HealthResult = TextResponse<HealthResponses[200], 200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /health`.
@@ -639,6 +676,7 @@ export type RouteHandlers<E extends Env = BlankEnv> = {
     itemOptions: ItemOptionsHandler<E>;
     postItems: PostItemsHandler<E>;
     replaceItem: ReplaceItemHandler<E>;
+    reserveItem: ReserveItemHandler<E>;
     searchItems: SearchItemsHandler<E>;
     updateItem: UpdateItemHandler<E>;
 };
@@ -713,6 +751,12 @@ export const operations = {
         method: 'GET',
         path: '/items/{sku}/metadata',
         security: []
+    },
+    reserveItem: {
+        id: 'reserveItem',
+        method: 'POST',
+        path: '/items/{sku}/reservations',
+        security: [{ apiKey: [] }]
     }
 } as const;
 
@@ -800,5 +844,10 @@ export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E
     app.get('/items/:sku/image', every(...middleware(operations.itemImage)), sValidator('param', itemImagePath, rejectInvalid), respond(handlers.itemImage, { mediaTypes: { 200: 'image/png' }, rules: { 200: { mediaTypes: ['image/png'], headers: [] } } }));
     app.get('/items/:sku/label', every(...middleware(operations.itemLabel)), sValidator('param', itemLabelPath, rejectInvalid), sValidator('query', itemLabelQuery, rejectInvalid), respond(handlers.itemLabel, { mediaTypes: { 200: null, 203: 'text/csv' }, rules: { 200: { mediaTypes: ['text/plain'], headers: [] }, 203: { mediaTypes: ['text/csv'], headers: [] } } }));
     app.get('/items/:sku/metadata', every(...middleware(operations.itemMetadata)), sValidator('param', itemMetadataPath, rejectInvalid), respond(handlers.itemMetadata, { mediaTypes: { 200: 'application/vnd.catalog.metadata+json' }, rules: { 200: { mediaTypes: ['application/vnd.catalog.metadata+json'], headers: [] } } }));
+    app.post('/items/:sku/reservations', every(...middleware(operations.reserveItem)), sValidator('param', reserveItemPath, rejectInvalid), respond(handlers.reserveItem, { rules: { 202: {
+                mediaTypes: ['application/json'],
+                headers: [],
+                schema: zReservation
+            } } }));
     return app;
 }

@@ -51,12 +51,6 @@ export const handlers = {
         return sku === "BAD-0001" ? c.json({ ...item, price: -1 }, 200) : c.json(item, 200);
     },
 
-    replaceItem: c => {
-        const item = touch(c.req.valid("json"));
-        items.set(c.req.valid("param").sku, item);
-        return c.json(item, 200);
-    },
-
     updateItem: c => {
         const item = items.get(c.req.valid("param").sku);
         if (item === undefined) throw new HTTPException(404);
@@ -80,6 +74,16 @@ export const handlers = {
     itemImage: c => c.body(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), 200),
 
     itemMetadata: c => c.json({ sku: c.req.valid("param").sku, tags: ["lamp"], weight: 1.5 }, 200),
+
+    // The only documented status is 202, so it must be passed: Hono would send 200 without it.
+    reserveItem: c => c.json({ id: `r-${c.req.valid("param").sku}` }, 202),
+
+    // 200 is what Hono sends when the status is omitted, and the only status documented here.
+    replaceItem: c => {
+        const item = touch(c.req.valid("json"));
+        items.set(c.req.valid("param").sku, item);
+        return c.json(item);
+    },
 
     health: c => c.text("ok", 200),
 } satisfies RouteHandlers;

@@ -61,3 +61,13 @@ export const textOutsideEnum = {
     ...handlers,
     health: c => c.text("down", 200), // expect-error TS2322
 } satisfies RouteHandlers;
+
+export const omittedStatus = {
+    ...handlers,
+    reserveItem: c => c.json({ id: "r-1" }), // expect-error TS2322
+} satisfies RouteHandlers;
+
+export const omittedEmptyStatus = {
+    ...handlers,
+    itemOptions: c => c.body(null), // expect-error TS2322
+} satisfies RouteHandlers;

@@ -234,6 +234,22 @@ paths:
                             schema:
                                 type: string
                                 format: binary
+    /items/{sku}/reservations:
+        parameters:
+            - name: sku
+              in: path
+              required: true
+              schema:
+                  type: string
+        post:
+            operationId: reserveItem
+            responses:
+                "202":
+                    description: The reservation was accepted and will be confirmed later.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Reservation"
     /items/{sku}/metadata:
         parameters:
             - name: sku
@@ -292,6 +308,12 @@ components:
                       updatedAt:
                           type: string
                           format: date-time
+        Reservation:
+            type: object
+            required: [id]
+            properties:
+                id:
+                    type: string
         ItemPatch:
             type: object
             properties:

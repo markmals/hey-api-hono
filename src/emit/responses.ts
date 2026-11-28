@@ -70,10 +70,9 @@ export class ResponseEmitter {
             this.#variants(operation, response, report),
         );
         this.#runtime.use("uncheckedResponse");
-        const escape = this.#plugin.config.strictResponses
-            ? this.#runtime.use("UncheckedResponse")
-            : "Response";
-        return $.type.or(...variants, escape);
+        if (!this.#plugin.config.strictResponses) return $.type.or(...variants, "Response");
+        const strict = [this.#runtime.use("OmittedStatus"), this.#runtime.use("UncheckedResponse")];
+        return $.type.or(...variants, ...strict);
     }
 
     #variants(

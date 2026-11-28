@@ -15,6 +15,10 @@ export type Item = NewItem & {
     updatedAt: string;
 };
 
+export type Reservation = {
+    id: string;
+};
+
 export type ItemPatch = {
     name?: string;
     price?: number;
@@ -238,6 +242,24 @@ export type ItemImageResponses = {
 };
 
 export type ItemImageResponse = ItemImageResponses[keyof ItemImageResponses];
+
+export type ReserveItemData = {
+    body?: never;
+    path: {
+        sku: string;
+    };
+    query?: never;
+    url: '/items/{sku}/reservations';
+};
+
+export type ReserveItemResponses = {
+    /**
+     * The reservation was accepted and will be confirmed later.
+     */
+    202: Reservation;
+};
+
+export type ReserveItemResponse = ReserveItemResponses[keyof ReserveItemResponses];
 
 export type ItemMetadataData = {
     body?: never;

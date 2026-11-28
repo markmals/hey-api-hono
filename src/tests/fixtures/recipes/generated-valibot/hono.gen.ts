@@ -204,6 +204,22 @@ type JsonResponse<T, S extends ContentfulStatusCode> = Response & TypedResponse<
 type EmptyResponse<S extends StatusCode> = Response & TypedResponse<null, S, 'body'>;
 
 /**
+ * Never a real response: its `~omittedStatus` property cannot be satisfied. Hono sends 200
+ * when `c.json()`, `c.text()` or `c.body()` is called without a status, but types the call
+ * with the status the handler's return type expects, such as 202. These variants add 200
+ * to that expectation, so omitting the status compiles only where 200 is documented.
+ */
+type OmittedStatus = (Response & TypedResponse<never, 200, 'json'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<never, 200, 'text'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<null, 200, 'body'> & {
+    readonly '~omittedStatus': never;
+}) | (Response & TypedResponse<never, 200, 'body'> & {
+    readonly '~omittedStatus': never;
+});
+
+/**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
  */
 export type UncheckedResponse = Response & {
@@ -366,7 +382,7 @@ export type ListRecipesInput = {
 /**
  * The documented responses of `listRecipes`.
  */
-export type ListRecipesResult = JsonResponse<ListRecipesResponses[200], 200> | UncheckedResponse;
+export type ListRecipesResult = JsonResponse<ListRecipesResponses[200], 200> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /recipes`.
@@ -388,7 +404,7 @@ export type CreateRecipeInput = {
 /**
  * The documented responses of `createRecipe`.
  */
-export type CreateRecipeResult = JsonResponse<CreateRecipeResponses[201], 201> | JsonResponse<CreateRecipeErrors[422], 422> | UncheckedResponse;
+export type CreateRecipeResult = JsonResponse<CreateRecipeResponses[201], 201> | JsonResponse<CreateRecipeErrors[422], 422> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `POST /recipes`.
@@ -409,7 +425,7 @@ export type DeleteRecipeInput = {
 /**
  * The documented responses of `deleteRecipe`.
  */
-export type DeleteRecipeResult = EmptyResponse<204> | JsonResponse<DeleteRecipeErrors[404], 404> | UncheckedResponse;
+export type DeleteRecipeResult = EmptyResponse<204> | JsonResponse<DeleteRecipeErrors[404], 404> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `DELETE /recipes/{id}`.
@@ -430,7 +446,7 @@ export type GetRecipeInput = {
 /**
  * The documented responses of `getRecipe`.
  */
-export type GetRecipeResult = JsonResponse<GetRecipeResponses[200], 200> | JsonResponse<GetRecipeErrors[404], 404> | UncheckedResponse;
+export type GetRecipeResult = JsonResponse<GetRecipeResponses[200], 200> | JsonResponse<GetRecipeErrors[404], 404> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `GET /recipes/{id}`.

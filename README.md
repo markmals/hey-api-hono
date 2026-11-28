@@ -113,7 +113,7 @@ A handler's return type is the union of its documented responses, each correlati
 | a `text/*` body                       | `c.text(text, status)`, with text of the documented type, such as an enum |
 | any other body, such as `image/png`   | `c.body(data, status)` with data, never `null`                            |
 
-These fail to compile: a missing or unknown handler, a status the operation does not document, a body of the wrong type for its status, the wrong helper for the documented format, a raw `Response`, and reading a request part as the wrong type. Always pass the status: Hono infers an omitted one from the declared responses, while sending 200 at run time.
+These fail to compile: a missing or unknown handler, a status the operation does not document, a body of the wrong type for its status, the wrong helper for the documented format, a raw `Response`, and reading a request part as the wrong type. So does leaving out the status (`c.json(body)`) unless 200 is the only status it could mean: Hono sends 200 when the status is omitted.
 
 For a response no typed helper can describe, such as a stream or a proxied `fetch()` result, return `uncheckedResponse(response)`. It is the only way to return an arbitrary `Response`, and the generated routes send it untouched, whatever middleware runs around them.
 

@@ -161,6 +161,20 @@ describe("responses", () => {
         expect(await response.json()).toEqual({ sku: "ABC-0001", tags: ["lamp"], weight: 1.5 });
     });
 
+    it("sends what the types allow when the handler omits a status", async () => {
+        const replaced = await send("PUT", "/items/ABC-0001", {
+            sku: "ABC-0001",
+            name: "Lamp",
+            price: 30,
+        });
+        expect(replaced.status).toBe(200);
+        const reserved = await request("/items/ABC-0001/reservations", {
+            method: "POST",
+            headers: authorized,
+        });
+        expect([reserved.status, await reserved.json()]).toEqual([202, { id: "r-ABC-0001" }]);
+    });
+
     it("answers OPTIONS from its own handler", async () => {
         const response = await request("/items/ABC-0001", { method: "OPTIONS" });
         expect([response.status, response.headers.get("Allow")]).toEqual([

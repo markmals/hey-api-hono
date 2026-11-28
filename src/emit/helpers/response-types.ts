@@ -10,6 +10,7 @@ export type ResponseTypeHelper =
     | "BodyResponse"
     | "EmptyResponse"
     | "RedirectResponse"
+    | "OmittedStatus"
     | "UncheckedResponse"
     | "uncheckedResponses"
     | "uncheckedResponse";
@@ -92,6 +93,37 @@ export const RESPONSE_TYPE_HELPERS: Readonly<Record<ResponseTypeHelper, HelperBu
             "redirect",
             "undefined",
         ),
+
+    OmittedStatus: ({ self, external }) => {
+        // Hono infers an omitted status only from the variants whose format and, for `c.body(null)`,
+        // whose `null` data match the call, so each format needs its own 200 variant.
+        const omitted = (data: "never" | "null", format: "body" | "json" | "text") =>
+            $.type.and(
+                "Response",
+                $.type(external("hono", "TypedResponse", "type")).generics(
+                    data,
+                    $.type.literal(200),
+                    $.type.literal(format),
+                ),
+                readonlyObject({ "~omittedStatus": "never" }),
+            );
+        return $.type
+            .alias(self)
+            .doc([
+                "Never a real response: its `~omittedStatus` property cannot be satisfied. Hono sends 200",
+                "when `c.json()`, `c.text()` or `c.body()` is called without a status, but types the call",
+                "with the status the handler's return type expects, such as 202. These variants add 200",
+                "to that expectation, so omitting the status compiles only where 200 is documented.",
+            ])
+            .type(
+                $.type.or(
+                    omitted("never", "json"),
+                    omitted("never", "text"),
+                    omitted("null", "body"),
+                    omitted("never", "body"),
+                ),
+            );
+    },
 
     UncheckedResponse: ({ self }) =>
         $.type
