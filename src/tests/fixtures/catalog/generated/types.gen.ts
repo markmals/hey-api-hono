@@ -234,3 +234,19 @@ export type ItemImageResponses = {
 };
 
 export type ItemImageResponse = ItemImageResponses[keyof ItemImageResponses];
+
+export type ItemMetadataData = {
+    body?: never;
+    path: {
+        sku: string;
+    };
+    query?: never;
+    url: '/items/{sku}/metadata';
+};
+
+export type ItemMetadataResponses = {
+    /**
+     * Free-form metadata, with no schema.
+     */
+    200: unknown;
+};

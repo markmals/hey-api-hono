@@ -218,7 +218,7 @@ export class ResponseEmitter {
             const rule = $.object()
                 .prop("mediaTypes", $.fromValue(response.mediaTypes.map(bareMediaType)))
                 .prop("headers", $.fromValue(response.requiredHeaders));
-            if (response.format === "json") {
+            if (response.format === "json" && !response.schemaless) {
                 const schema =
                     (response.schemaRef && this.#symbols.componentSchema(response.schemaRef)) ||
                     (successes.length === 1 && successes[0] === response

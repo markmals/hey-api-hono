@@ -218,6 +218,21 @@ paths:
                             schema:
                                 type: string
                                 format: binary
+    /items/{sku}/metadata:
+        parameters:
+            - name: sku
+              in: path
+              required: true
+              schema:
+                  type: string
+        get:
+            operationId: itemMetadata
+            security: []
+            responses:
+                "200":
+                    description: Free-form metadata, with no schema.
+                    content:
+                        application/vnd.catalog.metadata+json: {}
 components:
     securitySchemes:
         apiKey:

@@ -129,3 +129,7 @@ export const zItemImagePath = z.object({
  * The image.
  */
 export const zItemImageResponse = z.string();
+
+export const zItemMetadataPath = z.object({
+    sku: z.string()
+});

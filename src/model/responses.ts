@@ -27,6 +27,8 @@ export interface RouteResponse {
     readonly requiredHeaders: ReadonlyArray<string>;
     /** The component the body schema references, when it is one. */
     readonly schemaRef?: string;
+    /** Whether the document leaves the body's schema out, so any body of the format matches. */
+    readonly schemaless: boolean;
 }
 
 const JSON_MEDIA_TYPE = /^application\/(?:[\w.+-]+\+)?json(?:;.*)?$/i;
@@ -77,6 +79,7 @@ export function routeResponses(
             mediaTypes: documented?.mediaTypes ?? [],
             requiredHeaders: documented?.requiredHeaders ?? [],
             ...(response.schema.$ref !== undefined && { schemaRef: response.schema.$ref }),
+            schemaless: response.schema.$ref === undefined && response.schema.type === "unknown",
         });
     }
     return result;

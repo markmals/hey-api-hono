@@ -8,8 +8,8 @@ import type { BlankEnv, BlankInput } from 'hono/types';
 import type { ClientErrorStatusCode, ContentfulStatusCode, RedirectStatusCode, StatusCode, SuccessStatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
-import type { FeaturedItemsResponses, GetItemResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
-import { zGetItemPath, zItem, zItemImagePath, zItemLabelPath, zItemLabelQuery, zItemList, zItemOptionsPath, zPostItemsBody, zPostItemsQuery, zProblem, zReplaceItemBody, zReplaceItemPath, zSearchItemsHeaders, zSearchItemsQuery, zSearchItemsResponse, zUpdateItemBody, zUpdateItemPath } from './zod.gen';
+import type { FeaturedItemsResponses, GetItemResponses, ItemMetadataResponses, PostItemsErrors, PostItemsResponses, ReplaceItemResponses, SearchItemsErrors, SearchItemsResponses, UpdateItemResponses } from './types.gen';
+import { zGetItemPath, zItem, zItemImagePath, zItemLabelPath, zItemLabelQuery, zItemList, zItemMetadataPath, zItemOptionsPath, zPostItemsBody, zPostItemsQuery, zProblem, zReplaceItemBody, zReplaceItemPath, zSearchItemsHeaders, zSearchItemsQuery, zSearchItemsResponse, zUpdateItemBody, zUpdateItemPath } from './zod.gen';
 
 /**
  * A Standard Schema issue: what failed validation, and where.
@@ -545,6 +545,27 @@ export type ItemImageResult = BodyResponse<200> | UncheckedResponse;
  */
 export type ItemImageHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:sku/image', ItemImageInput>) => ItemImageResult | Promise<ItemImageResult>;
 
+const itemMetadataPath = decoded(zItemMetadataPath, raw => ({ sku: raw.sku }));
+
+/**
+ * The validated request of `itemMetadata`.
+ */
+export type ItemMetadataInput = {
+    out: {
+        param: Validated<typeof itemMetadataPath>;
+    };
+};
+
+/**
+ * The documented responses of `itemMetadata`.
+ */
+export type ItemMetadataResult = JsonResponse<ItemMetadataResponses[200], 200> | UncheckedResponse;
+
+/**
+ * Handles `GET /items/{sku}/metadata`.
+ */
+export type ItemMetadataHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:sku/metadata', ItemMetadataInput>) => ItemMetadataResult | Promise<ItemMetadataResult>;
+
 /**
  * One handler per operation of the API description, keyed by operation id.
  */
@@ -553,6 +574,7 @@ export type RouteHandlers<E extends Env = BlankEnv> = {
     getItem: GetItemHandler<E>;
     itemImage: ItemImageHandler<E>;
     itemLabel: ItemLabelHandler<E>;
+    itemMetadata: ItemMetadataHandler<E>;
     itemOptions: ItemOptionsHandler<E>;
     postItems: PostItemsHandler<E>;
     replaceItem: ReplaceItemHandler<E>;
@@ -618,6 +640,12 @@ export const operations = {
         method: 'GET',
         path: '/items/{sku}/label',
         security: [{ apiKey: [] }]
+    },
+    itemMetadata: {
+        id: 'itemMetadata',
+        method: 'GET',
+        path: '/items/{sku}/metadata',
+        security: []
     }
 } as const;
 
@@ -697,5 +725,6 @@ export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E
         } }), handlers.replaceItem);
     app.get('/items/:sku/image', every(...middleware(operations.itemImage)), sValidator('param', itemImagePath, rejectInvalid), validateResponse({ 200: { mediaTypes: ['image/png'], headers: [] } }), responseMediaTypes({ 200: 'image/png' }), handlers.itemImage);
     app.get('/items/:sku/label', every(...middleware(operations.itemLabel)), sValidator('param', itemLabelPath, rejectInvalid), sValidator('query', itemLabelQuery, rejectInvalid), validateResponse({ 200: { mediaTypes: ['text/plain'], headers: [] }, 203: { mediaTypes: ['text/csv'], headers: [] } }), responseMediaTypes({ 200: null, 203: 'text/csv' }), handlers.itemLabel);
+    app.get('/items/:sku/metadata', every(...middleware(operations.itemMetadata)), sValidator('param', itemMetadataPath, rejectInvalid), validateResponse({ 200: { mediaTypes: ['application/vnd.catalog.metadata+json'], headers: [] } }), responseMediaTypes({ 200: 'application/vnd.catalog.metadata+json' }), handlers.itemMetadata);
     return app;
 }

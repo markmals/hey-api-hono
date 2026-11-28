@@ -73,6 +73,8 @@ export const handlers = {
     },
 
     itemImage: c => c.body(new Uint8Array([0x89, 0x50, 0x4e, 0x47]), 200),
+
+    itemMetadata: c => c.json({ sku: c.req.valid("param").sku, tags: ["lamp"], weight: 1.5 }, 200),
 } satisfies RouteHandlers;
 
 const requireApiKey: MiddlewareHandler = async (c, next) => {

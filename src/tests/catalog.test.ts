@@ -125,6 +125,13 @@ describe("responses", () => {
         );
     });
 
+    it("sends a schemaless JSON body with its vendor media type", async () => {
+        const response = await request("/items/ABC-0001/metadata");
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toBe("application/vnd.catalog.metadata+json");
+        expect(await response.json()).toEqual({ sku: "ABC-0001", tags: ["lamp"], weight: 1.5 });
+    });
+
     it("answers OPTIONS from its own handler", async () => {
         const response = await request("/items/ABC-0001", { method: "OPTIONS" });
         expect([response.status, response.headers.get("Allow")]).toEqual([
