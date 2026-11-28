@@ -270,6 +270,8 @@ mise run check               # the blocking gate CI runs
 
 Each pull request adds a change file (`workbench change-files create`) or a `Release-Note: none` trailer. On `main`, Knope keeps a release pull request open with the next version and changelog. Merging it runs the gate (`mise run check`, which packs and checks the tarball), publishes that tarball to npm with provenance through [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/), and only then tags `v<version>` and creates the GitHub release. An npm version can never be replaced, while a failed GitHub release can be re-run, so npm goes first. No npm token exists anywhere.
 
+Knope opens the release pull request as GitHub Actions, so the repository's **Settings → Actions → General → Workflow permissions** must allow GitHub Actions to create and approve pull requests.
+
 The first release is 0.1.0, whatever its change files say: until a release reaches the repository variable `RELEASE_VERSION` (0.1.0 when unset), the Prepare release workflow uses that variable as the next version. Set it to `1.0.0` to declare a stable release.
 
 Publishing starts once the package exists on npm and its trusted publisher is configured; until then the publish job is skipped and the GitHub release proceeds without it. See [npm publishing setup](#npm-publishing-setup).
