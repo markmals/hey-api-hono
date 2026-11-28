@@ -1,6 +1,6 @@
 {
     "name": "@roonieone/hey-api-hono",
-    "version": "0.0.0",
+    "version": "0.1.0",
     "description": "A Hey API plugin that generates strictly typed Hono sub-applications from OpenAPI documents.",
     "keywords": [
         "hey-api",

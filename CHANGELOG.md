@@ -1,8 +1,8 @@
----
-default: minor
----
+## 0.1.0 (2026-11-28)
 
-# Generate strictly typed Hono sub-applications from OpenAPI documents
+### Features
+
+#### Generate strictly typed Hono sub-applications from OpenAPI documents
 
 The first release of the plugin. Add `hono()` to the `plugins` of `openapi-ts.config.ts` next to `@hey-api/typescript` and `zod` or `valibot`, and Hey API writes `hono.gen.ts`: `createRoutes<Env>(handlers)` returns an ordinary Hono app to mount with `app.route()`, and `RouteHandlers<Env>` types one handler per operation. It works with Hono 4.11.2 and later, and with Hono 5 from 5.0.0-rc.1.
 
