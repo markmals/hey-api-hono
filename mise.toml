@@ -16,8 +16,8 @@ dprint = "0.64.3"
 worktrunk = "0.81.0" # provides `wt`
 "github:knope-dev/knope" = { version = "0.24.0", version_prefix = "knope/v" }
 "github:dmno-dev/varlock" = "1.25.0"
-# The development runtime and package manager. pnpm matches `packageManager` in package.json. CI's
-# consumer matrix overrides the Node line with MISE_NODE_VERSION.
+# The development runtime and package manager. pnpm matches `packageManager` in package.json. The
+# consumer:node22 and consumer:node24 tasks pin the older Node lines engines.node supports.
 node = "26.13.1"
 pnpm = "12.21.0"
 
@@ -123,15 +123,14 @@ run = [
     "publint run artifacts/package.tgz --strict",
 ]
 
-[tasks.consumer]
-description = "Install the packed tarball with npm into a fresh project; generate with it, type-check, and run the app under Node"
-depends = ["pack"]
 # consumer/ is copied to a fresh temporary directory first. Inside this checkout, module resolution
 # could reach the package's own node_modules or tsconfig.json instead of the installed tarball. The
 # app runs with code generation from strings disabled, the restriction a strict Content Security
 # Policy imposes, so the generated server must not need eval() or new Function().
 # HONO_VERSION swaps in another Hono release: `HONO_VERSION=5.0.0-rc.1 mise run consumer`.
 # `--legacy-peer-deps` because @hono/standard-validator's peer range admits no prereleases.
+[task_templates.consumer]
+depends = ["pack"]
 run = '''
 consumer="$(mktemp -d)"
 trap 'rm -rf "$consumer"' EXIT
@@ -148,6 +147,22 @@ node require.cjs
 hono="$(node -p 'JSON.parse(require("node:fs").readFileSync("node_modules/hono/package.json", "utf8")).version')"
 echo "The packed tarball generates routes that type-check and run with Hono $hono under Node $(node --version)."
 '''
+
+[tasks.consumer]
+extends = "consumer"
+description = "Install the packed tarball with npm into a fresh project; generate with it, type-check, and run the app under Node"
+
+# engines.node promises every supported Node line. Task tools are locked in mise.lock, so CI can
+# install these Node releases in locked mode.
+[tasks."consumer:node22"]
+extends = "consumer"
+description = "Run the consumer check under Node 22"
+tools = { node = "22.23.5" }
+
+[tasks."consumer:node24"]
+extends = "consumer"
+description = "Run the consumer check under Node 24"
+tools = { node = "24.22.3" }
 
 [tasks."release:publish"]
 description = "Publish artifacts/package.tgz to npm with provenance (the release workflow's publish job)"

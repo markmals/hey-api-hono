@@ -21,7 +21,7 @@ Hey API Hono is a plugin for `@hey-api/openapi-ts`, published to npm as `@roonie
 - `mise run build`, `test`, `lint` and `typecheck` run one tool each; `mise run check` runs them all through the gate.
 - `mise run fixtures` regenerates `src/tests/fixtures/*/generated*/`. Run it after an intended change to the generated code and review the diff: it is the change users will see.
 - `mise run pack` builds and packs `artifacts/package.tgz`, prints its file list and lints it with publint.
-- `mise run consumer` checks that tarball end to end; it is part of `check`. `MISE_NODE_VERSION=22.23.5 mise run consumer` runs it on another Node line, and `HONO_VERSION=5.0.0-rc.1 mise run consumer` against another Hono release, as CI does.
+- `mise run consumer` checks that tarball end to end; it is part of `check`. `mise run consumer:node22` and `consumer:node24` run it on the older Node lines, and `HONO_VERSION=5.0.0-rc.1 mise run consumer` against another Hono release, as CI does. A new Node line gets its own task, so `mise lock` records its release.
 - `mise run release:publish --dry-run` shows what the release job would publish, without credentials.
 - `workbench change-files create --type <major|minor|patch> --summary "<summary>"` records a releasable change.
 
@@ -40,5 +40,5 @@ Hey API Hono is a plugin for `@hey-api/openapi-ts`, published to npm as `@roonie
 - In `negative/` fixtures, mark each line that must fail with `// expect-error` and the exact TypeScript codes. `types.test.ts` fails if a marked line compiles, fails with other codes, or any unmarked line fails.
 - DSL pitfalls the golden files will show: an operator method on a `BinaryTsDsl` (`a.eq(b).and(c)`) replaces its operator, so combine with `$.binary(left, op, right)`; string parts of `$.template()` and `$.array()` are literal text, so wrap identifiers in `$()`; `.optional()` then `.call()` prints `(a?.b)(c)`, so use explicit `undefined` checks; a function expression needs a name and a type parameter is built with `.generic(name, fn)`, or printing crashes; reuse no DSL node in two places.
 - Hey API's next printer (the `@next` snapshot that drops the `typescript` dependency) omits parentheses an arrow after `??` or an indexed intersection needs, so the generator emits neither.
-- Before accepting a change, run `mise run check`; for changes to packaging or Node-facing behavior also run `mise run consumer` under Node 22 and 24. Review `mise run pack`'s file list: it is exactly what npm will publish.
+- Before accepting a change, run `mise run check`; for changes to packaging or Node-facing behavior also run `mise run consumer:node22` and `consumer:node24`. Review `mise run pack`'s file list: it is exactly what npm will publish.
 - The repository is public and MIT-licensed: `LICENSE`, `"license": "MIT"` in `package.json`, and the `## License` section of `README.md`. The License job in `.github/workflows/workbench.yml` checks all three. Never use another license.
