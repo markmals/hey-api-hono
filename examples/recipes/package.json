@@ -1,0 +1,19 @@
+{
+    "name": "hey-api-hono-recipes-example",
+    "private": true,
+    "type": "module",
+    "dependencies": {
+        "@hono/standard-validator": "^0.4.1",
+        "@standard-schema/spec": "^1.1.0",
+        "hono": "^4.13.23",
+        "zod": "^4.6.7"
+    },
+    "devDependencies": {
+        "@cloudflare/workers-types": "^5.20261128.1",
+        "@hey-api/openapi-ts": "0.99.0",
+        "@roonieone/hey-api-hono": "file:../..",
+        "@types/bun": "^1.4.5",
+        "typescript": "^6.0.3",
+        "wrangler": "^4.169.0"
+    }
+}

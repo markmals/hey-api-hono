@@ -1,0 +1,18 @@
+{
+    // skipLibCheck: Hey API's own declarations reference its optional peers (axios, Angular, Nuxt,
+    // ...) and fail a full library check. The `@ts-expect-error` lines in index.ts still prove that
+    // this package's declarations resolve and are precise.
+    "compilerOptions": {
+        "module": "nodenext",
+        "target": "es2023",
+        "lib": ["es2023"],
+        "types": ["node"],
+        "strict": true,
+        "noUncheckedIndexedAccess": true,
+        "verbatimModuleSyntax": true,
+        "allowImportingTsExtensions": true,
+        "noEmit": true,
+        "skipLibCheck": true
+    },
+    "include": ["*.ts", "generated/*.ts"]
+}

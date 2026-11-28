@@ -1,0 +1,60 @@
+{
+    "name": "@roonieone/hey-api-hono",
+    "version": "0.0.0",
+    "description": "A Hey API plugin that generates strictly typed Hono sub-applications from OpenAPI documents.",
+    "keywords": [
+        "hey-api",
+        "openapi",
+        "openapi-ts",
+        "hono",
+        "codegen",
+        "standard-schema"
+    ],
+    "homepage": "https://github.com/markmals/hey-api-hono#readme",
+    "bugs": {
+        "url": "https://github.com/markmals/hey-api-hono/issues"
+    },
+    "repository": {
+        "type": "git",
+        "url": "git+https://github.com/markmals/hey-api-hono.git"
+    },
+    "sideEffects": false,
+    "type": "module",
+    "exports": {
+        ".": {
+            "types": "./dist/index.d.ts",
+            "default": "./dist/index.js"
+        },
+        "./package.json": "./package.json"
+    },
+    "types": "./dist/index.d.ts",
+    "files": [
+        "dist"
+    ],
+    "devDependencies": {
+        "@hey-api/openapi-ts": "0.99.0",
+        "@hono/standard-validator": "^0.4.1",
+        "@standard-schema/spec": "^1.1.0",
+        "@types/node": "^24.19.4",
+        "hono": "^4.13.23",
+        "oxfmt": "^0.79.0",
+        "oxlint": "^1.94.0",
+        "oxlint-tsgolint": "^7.0.2007",
+        "publint": "^0.3.25",
+        "tsdown": "^0.23.7",
+        "tsrs": "0.25.0-ts7.1.0-beta",
+        "typescript": "^6.0.3",
+        "valibot": "^1.5.0",
+        "vitest": "^5.1.0",
+        "zod": "^4.6.7"
+    },
+    "peerDependencies": {
+        "@hey-api/openapi-ts": "^0.99.0",
+        "@hono/standard-validator": "^0.4.1",
+        "hono": "^4.11.2"
+    },
+    "packageManager": "pnpm@12.21.0",
+    "engines": {
+        "node": ">=22.18"
+    }
+}

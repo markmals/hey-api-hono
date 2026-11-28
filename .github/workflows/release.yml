@@ -1,0 +1,105 @@
+# Merging Knope's release pull request is the explicit release authorization. This workflow runs the
+# gate, which packs and checks the npm tarball; publishes that tarball to npm; then runs
+# `knope release`, which tags `v<version>` and publishes the GitHub release with the changelog
+# entry as its notes. npm comes first because an npm version can never be replaced, while a
+# missing GitHub release can be re-run.
+
+name: Release
+
+on:
+    pull_request:
+        types: [closed]
+        branches: [main]
+
+permissions:
+    contents: read
+
+concurrency:
+    group: release
+    cancel-in-progress: false
+
+jobs:
+    # Every later job needs this one, so its condition guards the whole release: only Knope's
+    # merged release pull request from this repository's own `release` branch.
+    check:
+        name: Check and pack
+        if: >-
+            github.event.pull_request.merged == true &&
+            github.head_ref == 'release' &&
+            github.event.pull_request.head.repo.full_name == github.repository
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: jdx/mise-action@v5
+              with:
+                  cache: false
+            # The whole gate. Its `consumer` step builds, packs and publint-checks
+            # artifacts/package.tgz, then installs, type-checks and runs it in a fresh consumer
+            # under Node: the tarball uploaded below is the one that passed.
+            - run: mise run check
+            - uses: actions/upload-artifact@v7.0.2
+              with:
+                  name: package
+                  path: artifacts/package.tgz
+                  if-no-files-found: error
+
+    # npm trusted publishing: npm accepts this job's short-lived OIDC token because the package's
+    # trusted publisher names this repository and `release.yml`. No npm token exists anywhere.
+    # Until the repository variable NPM_TRUSTED_PUBLISHING is `true` (set it after configuring the
+    # trusted publisher on npmjs.com), the job is skipped rather than failing.
+    publish:
+        name: Publish to npm
+        needs: check
+        if: vars.NPM_TRUSTED_PUBLISHING == 'true'
+        runs-on: ubuntu-latest
+        permissions:
+            contents: read
+            id-token: write
+        steps:
+            # Publishing makes the source public, and a private repository carries no license.
+            # The change that makes the repository public adds it (AGENTS.md); publish after that.
+            - name: Refuse to publish from a private repository
+              if: github.event.repository.private
+              run: |
+                  echo "::error::This repository is private. Make it public and add its MIT license (AGENTS.md) before publishing to npm."
+                  exit 1
+            - uses: actions/checkout@v7
+            - uses: actions/download-artifact@v8.0.2
+              with:
+                  name: package
+                  path: artifacts
+            - uses: jdx/mise-action@v5
+              with:
+                  cache: false
+            # npm from the pinned Node 26 (npm 11), which trusted publishing requires. No install
+            # or build: this publishes the tarball the check job uploaded.
+            - run: mise run release:publish
+
+    # With trusted publishing enabled, the GitHub release waits for a successful npm publish.
+    # Without it, the publish job is skipped and the release proceeds, which is the documented
+    # path for the first version (published by hand; see README.md).
+    release:
+        name: Publish the GitHub release
+        needs: [check, publish]
+        if: >-
+            !cancelled() &&
+            needs.check.result == 'success' &&
+            (needs.publish.result == 'success' ||
+            (needs.publish.result == 'skipped' && vars.NPM_TRUSTED_PUBLISHING != 'true'))
+        runs-on: ubuntu-latest
+        permissions:
+            contents: write
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+                  persist-credentials: false
+            - uses: jdx/mise-action@v5
+              with:
+                  cache: false
+            # `--filter`: Knope gets, and Varlock validates, its own token only.
+            - run: mise exec -- varlock run --filter GITHUB_TOKEN -- knope release --verbose
+              env:
+                  GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

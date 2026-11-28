@@ -1,0 +1,18 @@
+{
+    "$schema": "./node_modules/oxlint/configuration_schema.json",
+    "ignorePatterns": [
+        "dist/**",
+        "artifacts/**",
+        // The consumer resolves `@roonieone/hey-api-hono` only after `mise run consumer` installs
+        // the packed tarball into a temporary copy, where tsrs type-checks it.
+        "consumer/**",
+        // Hey API's output, committed as golden files: the generation test compares them byte for byte.
+        "src/tests/fixtures/*/generated*/**",
+        // Handlers written to fail type checking; types.test.ts asserts every error.
+        "src/tests/fixtures/*/negative/**"
+    ],
+    "options": {
+        // Type-aware rules run through oxlint-tsgolint against tsconfig.json.
+        "typeAware": true
+    }
+}

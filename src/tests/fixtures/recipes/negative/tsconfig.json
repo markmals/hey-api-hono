@@ -1,0 +1,6 @@
+{
+    // Handlers that must not compile; types.test.ts checks the errors against the markers.
+    "extends": "../../../tsconfig.json",
+    "include": ["*.ts"],
+    "exclude": []
+}

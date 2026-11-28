@@ -1,0 +1,56 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+    cancel-in-progress: true
+
+jobs:
+    # `mise run check` is the one definition of the blocking gate, and this job is the only place it
+    # runs automatically: no git hook runs it. It includes the consumer of the packed tarball on the
+    # pinned Node.
+    check:
+        name: Check
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  fetch-depth: 0
+            - uses: jdx/mise-action@v5
+            - run: mise run check
+
+    # `engines.node` promises every supported Node release line, so the packed tarball is installed
+    # with npm, type-checked and run on each. MISE_NODE_VERSION replaces the pinned Node for the job.
+    node-consumer:
+        name: Node ${{ matrix.node }} consumer
+        runs-on: ubuntu-latest
+        strategy:
+            fail-fast: false
+            matrix:
+                node: ["22.23.5", "24.22.3"]
+        env:
+            MISE_NODE_VERSION: ${{ matrix.node }}
+        steps:
+            - uses: actions/checkout@v7
+            - uses: jdx/mise-action@v5
+            - run: mise run consumer
+
+    # The peer range covers Hono 4. The next major's release candidate is checked too, so the
+    # range can widen as soon as it is released; its result does not block a merge.
+    hono-next-consumer:
+        name: Hono 5 release candidate consumer
+        runs-on: ubuntu-latest
+        continue-on-error: true
+        env:
+            HONO_VERSION: 5.0.0-rc.1
+        steps:
+            - uses: actions/checkout@v7
+            - uses: jdx/mise-action@v5
+            - run: mise run consumer

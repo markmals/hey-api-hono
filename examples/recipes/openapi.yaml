@@ -1,0 +1,97 @@
+openapi: 3.1.0
+info:
+    title: Recipes
+    version: 1.0.0
+paths:
+    /recipes:
+        get:
+            operationId: listRecipes
+            parameters:
+                - name: limit
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 1
+                      maximum: 100
+                      default: 20
+                - name: offset
+                  in: query
+                  schema:
+                      type: integer
+                      minimum: 0
+                      default: 0
+            responses:
+                "200":
+                    description: One page of recipes.
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/Recipe"
+        post:
+            operationId: createRecipe
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/NewRecipe"
+            responses:
+                "201":
+                    description: The created recipe.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Recipe"
+    /recipes/{id}:
+        get:
+            operationId: getRecipe
+            parameters:
+                - name: id
+                  in: path
+                  required: true
+                  schema:
+                      type: integer
+                      minimum: 1
+            responses:
+                "200":
+                    description: The recipe.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Recipe"
+                "404":
+                    description: No recipe has this id.
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: "#/components/schemas/Problem"
+components:
+    schemas:
+        NewRecipe:
+            type: object
+            required: [title, minutes]
+            properties:
+                title:
+                    type: string
+                    minLength: 1
+                minutes:
+                    type: integer
+                    minimum: 1
+        Recipe:
+            allOf:
+                - $ref: "#/components/schemas/NewRecipe"
+                - type: object
+                  required: [id]
+                  properties:
+                      id:
+                          type: integer
+        Problem:
+            type: object
+            required: [title, status]
+            properties:
+                title:
+                    type: string
+                status:
+                    type: integer

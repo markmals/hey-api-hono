@@ -1,0 +1,21 @@
+{
+    "compilerOptions": {
+        "target": "es2023",
+        "lib": ["es2023"],
+        "module": "preserve",
+        "moduleResolution": "bundler",
+        "types": [],
+        "strict": true,
+        "noUncheckedIndexedAccess": true,
+        "exactOptionalPropertyTypes": true,
+        "noImplicitOverride": true,
+        "verbatimModuleSyntax": true,
+        "isolatedDeclarations": true,
+        "declaration": true,
+        "allowImportingTsExtensions": true,
+        "noEmit": true,
+        "skipLibCheck": true
+    },
+    "include": ["src", "tsdown.config.ts"],
+    "exclude": ["src/tests"]
+}

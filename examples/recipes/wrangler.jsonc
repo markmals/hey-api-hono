@@ -1,0 +1,9 @@
+{
+    "$schema": "node_modules/wrangler/config-schema.json",
+    "name": "hey-api-hono-recipes",
+    "main": "src/worker.ts",
+    "compatibility_date": "2026-11-01",
+    // A placeholder id: `wrangler dev` simulates the namespace locally. Create a real one with
+    // `npx wrangler kv namespace create RECIPES` before deploying.
+    "kv_namespaces": [{ "binding": "RECIPES", "id": "00000000000000000000000000000000" }]
+}

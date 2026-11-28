@@ -1,0 +1,12 @@
+{
+    // The generated code alone, under the strictest options a consumer might enable. Zod and
+    // Valibot output types mark optional properties `?: T | undefined`, which application code
+    // written against Hey API's types cannot always assign under exactOptionalPropertyTypes, so
+    // the handwritten fixtures are checked by tsconfig.json without it.
+    "extends": "./tsconfig.json",
+    "compilerOptions": {
+        "exactOptionalPropertyTypes": true
+    },
+    "include": ["fixtures/*/generated*/*.ts"],
+    "exclude": []
+}

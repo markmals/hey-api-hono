@@ -1,0 +1,7 @@
+# pnpm settings. The workspace root is the published package itself; a composed product adds a
+# `packages:` list here (see TEMPLATE.md).
+#
+# No dependency runs a lifecycle (build) script: the native tools ship prebuilt binaries as optional
+# dependencies. Under pnpm's default `strictDepBuilds`, installing a dependency that wants one fails
+# until it is listed here as `true` (allow) or `false` (deny).
+allowBuilds: {}

@@ -1,0 +1,275 @@
+openapi: 3.1.0
+info:
+    title: Catalog
+    version: 1.0.0
+security:
+    - apiKey: []
+paths:
+    /items:
+        get:
+            operationId: searchItems
+            security: []
+            parameters:
+                - name: ids
+                  in: query
+                  style: form
+                  explode: false
+                  schema:
+                      type: array
+                      items:
+                          type: integer
+                - name: words
+                  in: query
+                  style: spaceDelimited
+                  explode: false
+                  schema:
+                      type: array
+                      items:
+                          type: string
+                - name: colors
+                  in: query
+                  style: pipeDelimited
+                  explode: false
+                  schema:
+                      type: array
+                      items:
+                          type: string
+                          enum: [red, green, blue]
+                - name: price
+                  in: query
+                  style: deepObject
+                  explode: true
+                  schema:
+                      type: object
+                      properties:
+                          min:
+                              type: number
+                          max:
+                              type: number
+                          currency:
+                              type: string
+                - name: inStock
+                  in: query
+                  schema:
+                      type: boolean
+                - name: X-Trace
+                  in: header
+                  schema:
+                      type: array
+                      items:
+                          type: string
+            responses:
+                "200":
+                    description: Matching items.
+                    content:
+                        application/json:
+                            schema:
+                                type: array
+                                items:
+                                    $ref: "#/components/schemas/Item"
+                "4XX":
+                    description: A client error.
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: "#/components/schemas/Problem"
+        post:
+            parameters:
+                - name: dryRun
+                  in: query
+                  required: true
+                  schema:
+                      type: boolean
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/NewItem"
+            responses:
+                "201":
+                    description: The created item.
+                    headers:
+                        Location:
+                            required: true
+                            schema:
+                                type: string
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Item"
+                "204":
+                    description: Nothing was created, as requested.
+                default:
+                    description: An unexpected problem.
+                    content:
+                        application/problem+json:
+                            schema:
+                                $ref: "#/components/schemas/Problem"
+    /items/featured:
+        get:
+            operationId: featuredItems
+            security: []
+            responses:
+                "2XX":
+                    description: The featured items, possibly partial.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/ItemList"
+    /items/{sku}:
+        parameters:
+            - name: sku
+              in: path
+              required: true
+              schema:
+                  type: string
+                  pattern: "^[A-Z]{3}-[0-9]{4}$"
+        get:
+            operationId: getItem
+            responses:
+                "200":
+                    description: The item.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Item"
+                "302":
+                    description: The item moved to another SKU.
+                "404":
+                    description: No such item.
+        put:
+            operationId: replaceItem
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            $ref: "#/components/schemas/NewItem"
+            responses:
+                "200":
+                    description: The replaced item.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Item"
+        patch:
+            operationId: updateItem
+            requestBody:
+                required: true
+                content:
+                    application/merge-patch+json:
+                        schema:
+                            $ref: "#/components/schemas/ItemPatch"
+            responses:
+                "200":
+                    description: The updated item.
+                    content:
+                        application/json:
+                            schema:
+                                $ref: "#/components/schemas/Item"
+        options:
+            operationId: itemOptions
+            security: []
+            responses:
+                "204":
+                    description: The allowed methods.
+    /items/{sku}/label:
+        parameters:
+            - name: sku
+              in: path
+              required: true
+              schema:
+                  type: string
+        get:
+            operationId: itemLabel
+            parameters:
+                - name: format
+                  in: query
+                  schema:
+                      type: string
+                      enum: [text, csv]
+            responses:
+                "200":
+                    description: The label.
+                    content:
+                        text/plain:
+                            schema:
+                                type: string
+                "203":
+                    description: The label as CSV.
+                    content:
+                        text/csv:
+                            schema:
+                                type: string
+    /items/{sku}/image:
+        parameters:
+            - name: sku
+              in: path
+              required: true
+              schema:
+                  type: string
+        get:
+            operationId: itemImage
+            responses:
+                "200":
+                    description: The image.
+                    content:
+                        image/png:
+                            schema:
+                                type: string
+                                format: binary
+components:
+    securitySchemes:
+        apiKey:
+            type: apiKey
+            in: header
+            name: X-Api-Key
+    schemas:
+        NewItem:
+            type: object
+            required: [sku, name, price]
+            properties:
+                sku:
+                    type: string
+                name:
+                    type: string
+                price:
+                    type: number
+                    minimum: 0
+                tags:
+                    type: array
+                    items:
+                        type: string
+        Item:
+            allOf:
+                - $ref: "#/components/schemas/NewItem"
+                - type: object
+                  required: [updatedAt]
+                  properties:
+                      updatedAt:
+                          type: string
+                          format: date-time
+        ItemPatch:
+            type: object
+            properties:
+                name:
+                    type: string
+                price:
+                    type: number
+                    minimum: 0
+        ItemList:
+            type: object
+            required: [items]
+            properties:
+                items:
+                    type: array
+                    items:
+                        $ref: "#/components/schemas/Item"
+        Problem:
+            type: object
+            required: [title]
+            properties:
+                title:
+                    type: string
+                detail:
+                    type: string

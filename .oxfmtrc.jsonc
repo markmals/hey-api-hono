@@ -1,0 +1,27 @@
+{
+    "$schema": "./node_modules/oxfmt/configuration_schema.json",
+    // hk passes Oxfmt TypeScript and JavaScript files only; dprint owns every other format. The
+    // golden fixture output is Hey API's, byte for byte, and the negative fixtures' errors are
+    // asserted by line.
+    "ignorePatterns": [
+        "dist/**",
+        "artifacts/**",
+        "src/tests/fixtures/*/generated*/**",
+        "src/tests/fixtures/*/negative/**"
+    ],
+    "printWidth": 100,
+    "tabWidth": 4,
+    "arrowParens": "avoid",
+    "sortImports": {
+        "groups": [
+            "type-import",
+            ["value-builtin", "value-external"],
+            "type-internal",
+            "value-internal",
+            ["type-parent", "type-sibling", "type-index"],
+            ["value-parent", "value-sibling", "value-index"],
+            "unknown"
+        ],
+        "partitionByComment": true
+    }
+}
