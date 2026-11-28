@@ -1,6 +1,6 @@
 ---
 title: A Vision for Hey API Hono
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # A Vision for Hey API Hono
@@ -21,7 +21,7 @@ The document stays the single source of truth. Hey API already parses it and gen
 
 ## Minimum viable product
 
-A developer configures the plugin next to Hey API's TypeScript and Zod or Valibot plugins, runs generation, implements one handler per operation against `RouteHandlers<Env>`, and mounts `createRoutes<Env>(handlers)` in a Hono application. Path, query, header and JSON body inputs are validated with `@hono/standard-validator` and typed as validation outputs. Handler return types correlate status, body and format for every documented response, including ranges, `default`, empty, text and binary responses. Invalid requests receive 400 or 415 problem documents that never echo submitted values, and the generated server works with code generation from strings disabled.
+A developer configures the plugin next to Hey API's TypeScript and Zod or Valibot plugins, runs generation, implements one handler per operation against `RouteHandlers<Env>`, and mounts `createRoutes<Env>(handlers)` in a Hono application. Path, query, header and JSON body inputs are validated with `@hono/standard-validator` and typed as validation outputs. Handler return types correlate status, body and format for every documented response, including ranges, `default`, empty, text and binary responses. Invalid requests receive 400 or 415 problem documents that never echo submitted values, and the generated server works with code generation from strings disabled. The mounted routes carry their schema, so Hono's RPC client is typed from the document too.
 
 ## Design principles
 
@@ -34,9 +34,7 @@ A developer configures the plugin next to Hey API's TypeScript and Zod or Valibo
 ## Beyond the minimum
 
 - Form, multipart, text and binary request bodies, and cookie parameters, which need their own decoding and validator support.
-- A `@hono/zod-openapi` route-definition emitter sharing the same operation model, for applications that want `OpenAPIHono` features.
 - Precompiled standalone Ajv validators, for environments where Zod's or Valibot's runtime cost matters.
-- An explicit route schema type for Hono RPC clients, for applications that prefer `hc` to Hey API's SDK.
 - Typed response headers, which Hono's typed responses cannot currently express.
 
 ## Non-goals
@@ -45,9 +43,11 @@ A developer configures the plugin next to Hey API's TypeScript and Zod or Valibo
 - **Regenerating the OpenAPI document at runtime.** The document already exists; serving it is the application's choice.
 - **A custom router or runtime package.** Hono already routes, composes and handles errors; another layer would hide Hono rather than serve it.
 - **Swagger 2.0 input.** Hey API reads it, but its request and response model differs enough that serving it faithfully would need a second model; converting to OpenAPI 3 is the supported path.
+- **`@hono/zod-openapi` route definitions.** `createRoutes()` already serves the document with plain Hono, and the document already exists, so a second route format for `OpenAPIHono` would duplicate the contract without serving a goal.
 
 ## Revision history
 
-| Date       | Change               | Related proposal |
-| ---------- | -------------------- | ---------------- |
-| 2026-11-27 | Created this vision. | N/A              |
+| Date       | Change                                                                                              | Related proposal |
+| ---------- | --------------------------------------------------------------------------------------------------- | ---------------- |
+| 2026-11-27 | Created this vision.                                                                                | N/A              |
+| 2026-11-28 | Typed Hono RPC clients joined the minimum; `@hono/zod-openapi` route definitions became a non-goal. | N/A              |
