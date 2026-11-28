@@ -285,3 +285,7 @@ Publishing makes the source public, so the repository must be public first, with
 5. Once a release has published through the workflow, set the package's **Publishing access** to **Require two-factor authentication and disallow tokens**.
 
 Provenance requires a public GitHub repository and a public package, and `repository.url` in `package.json` must name this repository.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
