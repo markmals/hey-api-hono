@@ -4,7 +4,7 @@ import { sValidator } from '@hono/standard-validator';
 import { type Context, type Env, Hono, type MiddlewareHandler, type TypedResponse } from 'hono';
 import { every } from 'hono/combine';
 import { HTTPException } from 'hono/http-exception';
-import type { BlankEnv } from 'hono/types';
+import type { BlankEnv, ToSchema } from 'hono/types';
 import type { ContentfulStatusCode, StatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
@@ -34,6 +34,7 @@ type StandardSchema = {
             readonly issues?: ReadonlyArray<Issue> | undefined;
         }>;
         readonly types?: {
+            readonly input: unknown;
             readonly output: unknown;
         } | undefined;
     };
@@ -43,6 +44,20 @@ type StandardSchema = {
  * The value `c.req.valid()` returns for a request part validated with `S`.
  */
 export type Validated<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];
+
+/**
+ * What a client sends for a request part validated with `S`.
+ */
+type SchemaInput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['input'];
+
+/**
+ * What a client sends for a string parameter: one of its literals, or any string.
+ */
+type ParamText<T> = [
+    Exclude<T, undefined>
+] extends [
+    string
+] ? string extends Exclude<T, undefined> ? string : Exclude<T, undefined> : string;
 
 /**
  * One issue of a `RequestValidationError`: where it is, and why.
@@ -220,6 +235,11 @@ type OmittedStatus = (Response & TypedResponse<never, 200, 'json'> & {
 });
 
 /**
+ * The documented responses in a handler's result type, as Hono RPC clients see them.
+ */
+type DocumentedResponse<R> = Exclude<Extract<R, TypedResponse>, OmittedStatus>;
+
+/**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
  */
 export type UncheckedResponse = Response & {
@@ -371,9 +391,18 @@ const listRecipesQuery = decoded(zListRecipesQuery, raw => ({
 }));
 
 /**
- * The validated request of `listRecipes`.
+ * The request of `listRecipes`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ListRecipesInput = {
+    in: {
+        query?: {
+            limit?: string;
+            offset?: string;
+            tag?: string | Array<string>;
+            difficulty?: ParamText<Validated<typeof listRecipesQuery>['difficulty']>;
+        };
+    };
     out: {
         query: Validated<typeof listRecipesQuery>;
     };
@@ -392,9 +421,16 @@ export type ListRecipesHandler<E extends Env = BlankEnv> = (c: Context<E, '/reci
 const createRecipeHeaders = decoded(zCreateRecipeHeaders, raw => ({ 'Idempotency-Key': raw['idempotency-key'] }));
 
 /**
- * The validated request of `createRecipe`.
+ * The request of `createRecipe`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type CreateRecipeInput = {
+    in: {
+        header: {
+            'Idempotency-Key': ParamText<Validated<typeof createRecipeHeaders>['Idempotency-Key']>;
+        };
+        json: SchemaInput<typeof zCreateRecipeBody>;
+    };
     out: {
         header: Validated<typeof createRecipeHeaders>;
         json: Validated<typeof zCreateRecipeBody>;
@@ -414,9 +450,15 @@ export type CreateRecipeHandler<E extends Env = BlankEnv> = (c: Context<E, '/rec
 const deleteRecipePath = decoded(zDeleteRecipePath, raw => ({ id: asNumber(raw.id) }));
 
 /**
- * The validated request of `deleteRecipe`.
+ * The request of `deleteRecipe`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type DeleteRecipeInput = {
+    in: {
+        param: {
+            id: string;
+        };
+    };
     out: {
         param: Validated<typeof deleteRecipePath>;
     };
@@ -435,9 +477,15 @@ export type DeleteRecipeHandler<E extends Env = BlankEnv> = (c: Context<E, '/rec
 const getRecipePath = decoded(zGetRecipePath, raw => ({ id: asNumber(raw.id) }));
 
 /**
- * The validated request of `getRecipe`.
+ * The request of `getRecipe`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type GetRecipeInput = {
+    in: {
+        param: {
+            id: string;
+        };
+    };
     out: {
         param: Validated<typeof getRecipePath>;
     };
@@ -511,12 +559,21 @@ export type RouteOptions<E extends Env = BlankEnv> = {
 };
 
 /**
- * Builds a Hono app that serves every operation of the API description with `handlers`.
- * Mount it with `app.route(basePath, createRoutes(handlers))`.
+ * The routes `createRoutes()` registers, as Hono's route schema: what a Hono RPC client
+ * sends to each, and the documented responses it can receive.
  */
-export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E>, options: RouteOptions<E> = {}): Hono<E> {
-    const app = new Hono<E>();
-    const middleware = options.middleware ?? (() => []);
+export type Routes = ToSchema<'get', '/recipes', ListRecipesInput, DocumentedResponse<ListRecipesResult>> & ToSchema<'post', '/recipes', CreateRecipeInput, DocumentedResponse<CreateRecipeResult>> & ToSchema<'delete', '/recipes/:id', DeleteRecipeInput, DocumentedResponse<DeleteRecipeResult>> & ToSchema<'get', '/recipes/:id', GetRecipeInput, DocumentedResponse<GetRecipeResult>>;
+
+/**
+ * Builds a Hono app that serves every operation of the API description with `handlers`.
+ * Mount it with `app.route(basePath, createRoutes(handlers))`. Its type carries `Routes`,
+ * so a Hono RPC client (`hc`) of an app that mounts it with a chained `route()` is typed.
+ */
+export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E>, options: RouteOptions<E> = {}): Hono<E, Routes> {
+    const app = new Hono<E, Routes>();
+    const middleware = options.middleware ?? function noMiddleware() {
+        return [];
+    };
     app.get('/recipes', every(...middleware(operations.listRecipes)), sValidator('query', listRecipesQuery, rejectInvalid), handlers.listRecipes);
     app.post('/recipes', every(...middleware(operations.createRecipe)), sValidator('header', createRecipeHeaders, rejectInvalid), requestBody(['application/json'], true, sValidator('json', zCreateRecipeBody, rejectInvalid)), respond(handlers.createRecipe, { mediaTypes: { 201: null, 422: 'application/problem+json' } }));
     app.delete('/recipes/:id', every(...middleware(operations.deleteRecipe)), sValidator('param', deleteRecipePath, rejectInvalid), respond(handlers.deleteRecipe, { mediaTypes: { 204: null, 404: 'application/problem+json' } }));

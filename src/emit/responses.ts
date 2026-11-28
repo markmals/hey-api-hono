@@ -115,8 +115,8 @@ export class ResponseEmitter {
     /**
      * The body type `@hey-api/typescript` generated for one response, or `undefined` when it
      * generated none. Its 2XX bodies are keyed in the operation's `Responses` map and its 4XX and
-     * 5XX bodies in `Errors`; `default` can land in either, so it is looked up in both. 3XX bodies
-     * are in neither, so only a component reference can type them.
+     * 5XX bodies in `Errors`; `default` can land in either, so it is taken from whichever has it.
+     * 3XX bodies are in neither, so only a component reference can type them.
      */
     #bodyType(operationId: string, response: RouteResponse): TypeTsDsl | undefined {
         const { status } = response;
@@ -138,8 +138,10 @@ export class ResponseEmitter {
         if (maps.length === 0) return undefined;
         const key =
             status.kind === "code" ? $.type.literal(status.code) : $.type.literal(response.key);
-        const map = maps.length === 1 ? $.type(maps[0]!) : $.type.and(...maps);
-        return $.type.idx(map, key);
+        if (maps.length === 1) return $.type.idx($.type(maps[0]!), key);
+        // `Extract<Responses | Errors, { default: unknown }>['default']`: no parentheses to lose.
+        const withKey = $.type.object().prop(response.key, p => p.type("unknown"));
+        return $.type.idx($.type("Extract").generics($.type.or(...maps), withKey), key);
     }
 
     /** `{ 404: 'application/problem+json', ... }`, when any status needs its media type set. */

@@ -1,6 +1,12 @@
-import { $, type TypeTsDsl } from "@hey-api/openapi-ts";
+import { $, type TsDsl, type TypeTsDsl } from "@hey-api/openapi-ts";
 
 import type { GeneratedSymbol } from "../symbols.ts";
+
+/** A declaration and the symbol it declares. */
+export interface Declared {
+    readonly symbol: GeneratedSymbol;
+    readonly node: TsDsl;
+}
 
 /** Anything the DSL accepts where a type goes: a name, a type node or a generated symbol. */
 export type TypeInput = string | TypeTsDsl | GeneratedSymbol;

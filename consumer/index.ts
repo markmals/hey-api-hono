@@ -3,6 +3,7 @@
 // code generation from strings disabled, as a strict Content Security Policy would.
 import { defineConfig as hono } from "@roonieone/hey-api-hono";
 import { Hono } from "hono";
+import { hc } from "hono/client";
 
 import { createRoutes } from "./generated/hono.gen.ts";
 
@@ -16,8 +17,8 @@ function expectEqual(actual: unknown, expected: unknown, what: string): void {
 
 const notes = new Map<number, { id: number; text: string }>();
 
-const app = new Hono();
-app.route(
+// Mounted with a chained `route()`, so the app's type carries the routes for a Hono RPC client.
+const app = new Hono().route(
     "/v1",
     createRoutes({
         listNotes: c => c.json([...notes.values()].slice(0, c.req.valid("query").limit), 200),
@@ -51,6 +52,14 @@ expectEqual(
 const invalid = await app.request("/v1/notes?limit=0");
 expectEqual(invalid.status, 400, "GET /v1/notes?limit=0 status");
 expectEqual((await app.request("/v1/notes?limit=1")).status, 200, "GET /v1/notes?limit=1 status");
+
+const client = hc<typeof app>("http://localhost", {
+    fetch: (input: string | URL | Request, init?: RequestInit) => app.request(input, init),
+});
+const fetched = await client.v1.notes[":id"].$get({ param: { id: "1" } });
+if (fetched.status !== 200) throw new Error(`RPC GET /v1/notes/:id: status ${fetched.status}`);
+const text: string = (await fetched.json()).text;
+expectEqual(text, "Buy milk", "RPC GET /v1/notes/:id");
 
 let codeGeneration = "allowed";
 try {

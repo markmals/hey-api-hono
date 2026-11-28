@@ -11,6 +11,7 @@ export type ResponseTypeHelper =
     | "EmptyResponse"
     | "RedirectResponse"
     | "OmittedStatus"
+    | "DocumentedResponse"
     | "UncheckedResponse"
     | "uncheckedResponses"
     | "uncheckedResponse";
@@ -124,6 +125,20 @@ export const RESPONSE_TYPE_HELPERS: Readonly<Record<ResponseTypeHelper, HelperBu
                 ),
             );
     },
+
+    DocumentedResponse: ({ self, use, external }) =>
+        $.type
+            .alias(self)
+            .doc(
+                "The documented responses in a handler's result type, as Hono RPC clients see them.",
+            )
+            .generic("R")
+            .type(
+                $.type("Exclude").generics(
+                    $.type("Extract").generics("R", external("hono", "TypedResponse", "type")),
+                    use("OmittedStatus"),
+                ),
+            ),
 
     UncheckedResponse: ({ self }) =>
         $.type

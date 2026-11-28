@@ -8,6 +8,8 @@ export type ValidationHelper =
     | "Issue"
     | "StandardSchema"
     | "Validated"
+    | "SchemaInput"
+    | "ParamText"
     | "ProblemIssue"
     | "problemIssue"
     | "problemResponse"
@@ -48,7 +50,10 @@ export const VALIDATION_HELPERS: Readonly<Record<ValidationHelper, HelperBuilder
                 readonlyObject({
                     "~standard": readonlyObject({
                         validate,
-                        "types?": $.type.or(readonlyObject({ output: "unknown" }), "undefined"),
+                        "types?": $.type.or(
+                            readonlyObject({ input: "unknown", output: "unknown" }),
+                            "undefined",
+                        ),
                     }),
                 }),
             );
@@ -67,6 +72,42 @@ export const VALIDATION_HELPERS: Readonly<Record<ValidationHelper, HelperBuilder
                     )
                     .idx($.type.literal("output")),
             ),
+
+    SchemaInput: ({ self, use }) =>
+        $.type
+            .alias(self)
+            .doc("What a client sends for a request part validated with `S`.")
+            .generic("S", g => g.extends(use("StandardSchema")))
+            .type(
+                $.type("NonNullable")
+                    .generic(
+                        $.type("S").idx($.type.literal("~standard")).idx($.type.literal("types")),
+                    )
+                    .idx($.type.literal("input")),
+            ),
+
+    ParamText: ({ self }) => {
+        const defined = () => $.type("Exclude").generics("T", "undefined");
+        return $.type
+            .alias(self)
+            .doc("What a client sends for a string parameter: one of its literals, or any string.")
+            .generic("T")
+            .type(
+                $.type
+                    .ternary()
+                    .check($.type.tuple(defined()))
+                    .extends($.type.tuple("string"))
+                    .do(
+                        $.type
+                            .ternary()
+                            .check("string")
+                            .extends(defined())
+                            .do("string")
+                            .otherwise(defined()),
+                    )
+                    .otherwise("string"),
+            );
+    },
 
     ProblemIssue: ({ self }) =>
         $.type

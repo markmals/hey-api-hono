@@ -1,6 +1,6 @@
 import type { IR } from "@hey-api/openapi-ts";
 
-import { shapeOf, type ResolveIrRef, type Scalar } from "./schema.ts";
+import { shapeOf, type ResolveIrRef, type Scalar, type SchemaShape } from "./schema.ts";
 
 /** The `@hono/standard-validator` target that reads a parameter location. */
 export type ParameterTarget = "header" | "param" | "query";
@@ -21,6 +21,8 @@ export type Decoding =
 export interface RouteParameter {
     readonly name: string;
     readonly target: ParameterTarget;
+    /** Path parameters are always required; others when the document says so. */
+    readonly required: boolean;
     readonly decoding: Decoding;
 }
 
@@ -67,52 +69,58 @@ export function routeParameter(
         report(`${where}: cookie parameters are not supported`);
         return undefined;
     }
-
-    const shape = shapeOf(parameter.schema, resolveIrRef);
-    const style = parameter.style;
-    if (!SUPPORTED_STYLES[target].includes(style)) {
-        report(`${where}: style "${style}" is not supported`);
+    if (!SUPPORTED_STYLES[target].includes(parameter.style)) {
+        report(`${where}: style "${parameter.style}" is not supported`);
         return undefined;
     }
+    const decoding = decodingOf(parameter, shapeOf(parameter.schema, resolveIrRef), problem =>
+        report(`${where}: ${problem}`),
+    );
+    if (decoding === undefined) return undefined;
+    const required = target === "param" || parameter.required === true;
+    return { name: parameter.name, target, required, decoding };
+}
 
+function decodingOf(
+    parameter: IR.ParameterObject,
+    shape: SchemaShape,
+    report: (problem: string) => void,
+): Decoding | undefined {
+    const { style } = parameter;
     switch (shape.kind) {
         case "scalar":
             if (style === "deepObject") break;
-            return { name: parameter.name, target, decoding: shape };
+            return shape;
         case "array": {
             if (shape.items === undefined) {
-                report(`${where}: arrays of arrays or objects are not supported`);
+                report("arrays of arrays or objects are not supported");
                 return undefined;
             }
             if (style === "deepObject") break;
             const separator = listSeparator(style, parameter.explode);
-            return {
-                name: parameter.name,
-                target,
-                decoding: separator
-                    ? { kind: "list", items: shape.items, separator }
-                    : { kind: "list", items: shape.items },
-            };
+            return separator
+                ? { kind: "list", items: shape.items, separator }
+                : { kind: "list", items: shape.items };
         }
         case "object": {
             if (style !== "deepObject") {
-                report(`${where}: object values are only supported with style "deepObject"`);
+                report('object values are only supported with style "deepObject"');
                 return undefined;
             }
             const properties = new Map<string, Scalar>();
             for (const [name, scalar] of shape.properties) {
                 if (scalar === undefined) {
-                    report(`${where}: property "${name}" must be a string, number or boolean`);
+                    report(`property "${name}" must be a string, number or boolean`);
                     return undefined;
                 }
                 properties.set(name, scalar);
             }
-            return { name: parameter.name, target, decoding: { kind: "deepObject", properties } };
+            return { kind: "deepObject", properties };
         }
         case "structured":
-            report(`${where}: this schema cannot be decoded from a ${target} string`);
+            report(`this schema cannot be decoded from a ${parameter.location} string`);
             return undefined;
     }
-    report(`${where}: style "${style}" does not apply to this schema`);
+    report(`style "${style}" does not apply to this schema`);
     return undefined;
 }

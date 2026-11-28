@@ -8,13 +8,15 @@ import type { HonoPlugin } from "../types.ts";
 import type { Expression } from "./dsl.ts";
 import type { Runtime } from "./runtime.ts";
 
+import { clientInput, type ValidatedPart } from "./client-input.ts";
+
 /** The validation code of one operation and the `Input` type its handler's context gets. */
 export interface RequestCode {
     /** The decoded parameter schemas, which must be declared before the routes use them. */
     readonly declarations: ReadonlyArray<TsDsl>;
     /** `sValidator(...)` and `requestBody(...)` calls, in the order they run. */
     readonly middleware: ReadonlyArray<Expression>;
-    /** `{ out: { param: ..., json: ... } }`, or `undefined` when nothing is validated. */
+    /** `{ in: ..., out: { param: ..., json: ... } }`, or `undefined` when nothing is validated. */
     readonly input?: TypeTsDsl;
 }
 
@@ -48,6 +50,7 @@ export class RequestEmitter {
     emit(operation: RouteOperation, name: string, report: (problem: string) => void): RequestCode {
         const declarations: Array<TsDsl> = [];
         const middleware: Array<Expression> = [];
+        const parts: Array<ValidatedPart> = [];
         const out = $.type.object();
         for (const target of ["param", "query", "header"] as const) {
             const parameters = operation.parameters.filter(
@@ -68,11 +71,13 @@ export class RequestEmitter {
                 ),
             );
             middleware.push(this.#validator(target, decoded));
+            parts.push({ target, parameters, schema: decoded });
             out.prop(target, p =>
                 p.type($.type(this.#runtime.use("Validated")).generic($.type.query(decoded))),
             );
         }
 
+        let body: { readonly schema: GeneratedSymbol; readonly required: boolean } | undefined;
         if (operation.body !== undefined) {
             const schema = this.#symbols.requestSchema(operation.id, "body");
             if (schema === undefined) {
@@ -81,6 +86,7 @@ export class RequestEmitter {
                 );
             } else {
                 const { mediaTypes, required } = operation.body;
+                body = { schema, required };
                 middleware.push(
                     $(this.#runtime.use("requestBody")).call(
                         $.fromValue(mediaTypes),
@@ -97,8 +103,12 @@ export class RequestEmitter {
             }
         }
 
-        const input = out.hasProps() ? $.type.object().prop("out", p => p.type(out)) : undefined;
-        return { declarations, middleware, ...(input && { input }) };
+        if (!out.hasProps()) return { declarations, middleware };
+        const input = $.type
+            .object()
+            .prop("in", p => p.type(clientInput(this.#runtime, parts, body)))
+            .prop("out", p => p.type(out));
+        return { declarations, middleware, input };
     }
 
     #validator(target: ParameterTarget | "json", schema: GeneratedSymbol): Expression {

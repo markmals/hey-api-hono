@@ -76,11 +76,11 @@ export const recipes = createRoutes<Env>({
 });
 ```
 
-To define the handlers separately, check them with `satisfies RouteHandlers<Env>`, or type one with its operation's handler type, such as `GetRecipeHandler<Env>`. The module also exports each operation's validated request (`GetRecipeInput`) and documented responses (`GetRecipeResult`).
+To define the handlers separately, check them with `satisfies RouteHandlers<Env>`, or type one with its operation's handler type, such as `GetRecipeHandler<Env>`. The module also exports each operation's request (`GetRecipeInput`: `in` is what a client sends, `out` what `c.req.valid()` returns) and documented responses (`GetRecipeResult`).
 
 ### Mount the routes
 
-`createRoutes()` returns an ordinary `Hono<Env>`, so it mounts like any sub-application and runs behind any middleware:
+`createRoutes()` returns an ordinary `Hono<Env, Routes>`, so it mounts like any sub-application and runs behind any middleware:
 
 ```ts
 // src/index.ts
@@ -178,6 +178,27 @@ app.route(
 
 Middleware registered on the parent application before `app.route()` also runs for every generated route.
 
+## Hono RPC clients
+
+`createRoutes()` returns its routes' schema in its type (`Routes`), as Hono's own route chaining would, so [Hono's RPC client](https://hono.dev/docs/guides/rpc) is typed from the API description too. Mount the routes with a chained `route()` so the app's type keeps the schema:
+
+```ts
+import { Hono } from "hono";
+import { hc } from "hono/client";
+
+const app = new Hono<Env>().route("/api", recipes);
+export type AppType = typeof app;
+
+// In the client:
+const client = hc<AppType>("https://example.com");
+const response = await client.api.recipes[":id"].$get({ param: { id: "42" } });
+if (response.status === 200) {
+    const recipe = await response.json(); // Recipe
+}
+```
+
+The client's request types follow what the routes decode: path, query and header values are strings (string enums keep their literals); a list documented as one delimited value is one string, such as `"1,2,3"`, while an exploded list takes an array; a `deepObject` parameter is sent as its bracketed keys, such as `"price[min]"`. Each documented status has its own response body type, and `uncheckedResponse()` responses are not part of the schema.
+
 ## Compatibility
 
 | Package                    | Versions                                                                                  |
@@ -205,7 +226,6 @@ These are served, with limits:
 - **Several media types for one response:** the types describe the JSON one, or the first. Return the others with `uncheckedResponse()`.
 - **Recursive schemas:** Hey API's Zod plugin types a recursive reference as `any`, so `c.req.valid()` does too below the first level.
 - **`exactOptionalPropertyTypes`:** Zod and Valibot type optional properties as `T | undefined`, which does not assign to Hey API's `T`-only types under that option. The generated code itself compiles with it.
-- **Hono RPC:** `createRoutes()` returns `Hono<Env>` without a route schema; use Hey API's SDK as the typed client.
 
 ## Develop it
 

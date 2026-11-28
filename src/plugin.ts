@@ -2,9 +2,10 @@ import type { IR, TsDsl } from "@hey-api/openapi-ts";
 
 import type { HonoPlugin } from "./types.ts";
 
+import { emitHandlerTypes, operationNames } from "./emit/handlers.ts";
 import { RequestEmitter } from "./emit/requests.ts";
 import { ResponseEmitter } from "./emit/responses.ts";
-import { emitHandlerType, emitRoutes, operationNames, type RouteCode } from "./emit/routes.ts";
+import { emitRoutes, type RouteCode } from "./emit/routes.ts";
 import { Runtime } from "./emit/runtime.ts";
 import { routeOperation } from "./model/operation.ts";
 import { comparePaths, pathShape } from "./model/paths.ts";
@@ -76,7 +77,7 @@ export const handler: HonoPlugin["Handler"] = ({ plugin }) => {
             const names = operationNames(operation.id);
             const request = requests.emit(route, names.name, report);
             const response = responses.emit(route, report);
-            const handlerType = emitHandlerType(
+            const types = emitHandlerTypes(
                 plugin,
                 runtime,
                 route,
@@ -84,10 +85,10 @@ export const handler: HonoPlugin["Handler"] = ({ plugin }) => {
                 request.input,
                 response.result,
             );
-            declarations.push(...request.declarations, ...handlerType.declarations);
+            declarations.push(...request.declarations, ...types.declarations);
             routes.push({
                 operation: route,
-                handler: handlerType.handler,
+                types,
                 middleware: request.middleware,
                 ...(response.respond && { respond: response.respond }),
             });
@@ -97,7 +98,8 @@ export const handler: HonoPlugin["Handler"] = ({ plugin }) => {
     problems.push(...collisions(routes));
     if (problems.length > 0) throw failure(problems);
 
+    // Every helper is known only once the routes are built, and helpers come first in the file.
+    const routeNodes = emitRoutes(plugin, runtime, [...routes].sort(registrationOrder));
     runtime.emit();
-    for (const declaration of declarations) plugin.node(declaration);
-    emitRoutes(plugin, runtime, [...routes].sort(registrationOrder));
+    for (const node of [...declarations, ...routeNodes]) plugin.node(node);
 };

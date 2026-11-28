@@ -4,7 +4,7 @@ import { sValidator } from '@hono/standard-validator';
 import { type Context, type Env, Hono, type MiddlewareHandler, type TypedResponse } from 'hono';
 import { every } from 'hono/combine';
 import { HTTPException } from 'hono/http-exception';
-import type { BlankEnv, BlankInput } from 'hono/types';
+import type { BlankEnv, BlankInput, ToSchema } from 'hono/types';
 import type { ClientErrorStatusCode, ContentfulStatusCode, RedirectStatusCode, ServerErrorStatusCode, StatusCode, SuccessStatusCode } from 'hono/utils/http-status';
 import type { JSONParsed } from 'hono/utils/types';
 
@@ -34,6 +34,7 @@ type StandardSchema = {
             readonly issues?: ReadonlyArray<Issue> | undefined;
         }>;
         readonly types?: {
+            readonly input: unknown;
             readonly output: unknown;
         } | undefined;
     };
@@ -43,6 +44,20 @@ type StandardSchema = {
  * The value `c.req.valid()` returns for a request part validated with `S`.
  */
 export type Validated<S extends StandardSchema> = NonNullable<S['~standard']['types']>['output'];
+
+/**
+ * What a client sends for a request part validated with `S`.
+ */
+type SchemaInput<S extends StandardSchema> = NonNullable<S['~standard']['types']>['input'];
+
+/**
+ * What a client sends for a string parameter: one of its literals, or any string.
+ */
+type ParamText<T> = [
+    Exclude<T, undefined>
+] extends [
+    string
+] ? string extends Exclude<T, undefined> ? string : Exclude<T, undefined> : string;
 
 /**
  * One issue of a `RequestValidationError`: where it is, and why.
@@ -274,6 +289,11 @@ type OmittedStatus = (Response & TypedResponse<never, 200, 'json'> & {
 });
 
 /**
+ * The documented responses in a handler's result type, as Hono RPC clients see them.
+ */
+type DocumentedResponse<R> = Exclude<Extract<R, TypedResponse>, OmittedStatus>;
+
+/**
  * A response a handler returns outside its documented responses; see `uncheckedResponse()`.
  */
 export type UncheckedResponse = Response & {
@@ -429,9 +449,25 @@ const searchItemsQuery = decoded(zSearchItemsQuery, raw => ({
 const searchItemsHeaders = decoded(zSearchItemsHeaders, raw => ({ 'X-Trace': splitList(raw['x-trace'], /\s*,\s*/) }));
 
 /**
- * The validated request of `searchItems`.
+ * The request of `searchItems`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type SearchItemsInput = {
+    in: {
+        query?: {
+            ids?: string;
+            words?: string;
+            colors?: string;
+            'price[min]'?: string;
+            'price[max]'?: string;
+            'price[currency]'?: string;
+            inStock?: string;
+            constructor?: ParamText<Validated<typeof searchItemsQuery>['constructor']>;
+        };
+        header?: {
+            'X-Trace'?: string;
+        };
+    };
     out: {
         query: Validated<typeof searchItemsQuery>;
         header: Validated<typeof searchItemsHeaders>;
@@ -451,9 +487,16 @@ export type SearchItemsHandler<E extends Env = BlankEnv> = (c: Context<E, '/item
 const postItemsQuery = decoded(zPostItemsQuery, raw => ({ dryRun: asBoolean(raw.dryRun) }));
 
 /**
- * The validated request of `postItems`.
+ * The request of `postItems`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type PostItemsInput = {
+    in: {
+        query: {
+            dryRun: string;
+        };
+        json?: SchemaInput<typeof zPostItemsBody>;
+    };
     out: {
         query: Validated<typeof postItemsQuery>;
         json: Validated<typeof zPostItemsBody> | undefined;
@@ -463,7 +506,9 @@ export type PostItemsInput = {
 /**
  * The documented responses of `postItems`.
  */
-export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<Item, 303> | JsonResponse<(PostItemsResponses & PostItemsErrors)['default'], Exclude<SuccessStatusCode | RedirectStatusCode | ClientErrorStatusCode | ServerErrorStatusCode, 201 | 204 | 205 | 303 | 304>> | OmittedStatus | UncheckedResponse;
+export type PostItemsResult = JsonResponse<PostItemsResponses[201], 201> | EmptyResponse<204> | JsonResponse<Item, 303> | JsonResponse<Extract<PostItemsResponses | PostItemsErrors, {
+    default: unknown;
+}>['default'], Exclude<SuccessStatusCode | RedirectStatusCode | ClientErrorStatusCode | ServerErrorStatusCode, 201 | 204 | 205 | 303 | 304>> | OmittedStatus | UncheckedResponse;
 
 /**
  * Handles `POST /items`.
@@ -483,9 +528,15 @@ export type FeaturedItemsHandler<E extends Env = BlankEnv> = (c: Context<E, '/it
 const getItemPath = decoded(zGetItemPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `getItem`.
+ * The request of `getItem`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type GetItemInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof getItemPath>['sku']>;
+        };
+    };
     out: {
         param: Validated<typeof getItemPath>;
     };
@@ -504,9 +555,15 @@ export type GetItemHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/:s
 const itemOptionsPath = decoded(zItemOptionsPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `itemOptions`.
+ * The request of `itemOptions`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ItemOptionsInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof itemOptionsPath>['sku']>;
+        };
+    };
     out: {
         param: Validated<typeof itemOptionsPath>;
     };
@@ -525,9 +582,16 @@ export type ItemOptionsHandler<E extends Env = BlankEnv> = (c: Context<E, '/item
 const updateItemPath = decoded(zUpdateItemPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `updateItem`.
+ * The request of `updateItem`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type UpdateItemInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof updateItemPath>['sku']>;
+        };
+        json: SchemaInput<typeof zUpdateItemBody>;
+    };
     out: {
         param: Validated<typeof updateItemPath>;
         json: Validated<typeof zUpdateItemBody>;
@@ -547,9 +611,16 @@ export type UpdateItemHandler<E extends Env = BlankEnv> = (c: Context<E, '/items
 const replaceItemPath = decoded(zReplaceItemPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `replaceItem`.
+ * The request of `replaceItem`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ReplaceItemInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof replaceItemPath>['sku']>;
+        };
+        json: SchemaInput<typeof zReplaceItemBody>;
+    };
     out: {
         param: Validated<typeof replaceItemPath>;
         json: Validated<typeof zReplaceItemBody>;
@@ -571,9 +642,18 @@ const itemLabelPath = decoded(zItemLabelPath, raw => ({ sku: raw.sku }));
 const itemLabelQuery = decoded(zItemLabelQuery, raw => ({ format: raw.format }));
 
 /**
- * The validated request of `itemLabel`.
+ * The request of `itemLabel`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ItemLabelInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof itemLabelPath>['sku']>;
+        };
+        query?: {
+            format?: ParamText<Validated<typeof itemLabelQuery>['format']>;
+        };
+    };
     out: {
         param: Validated<typeof itemLabelPath>;
         query: Validated<typeof itemLabelQuery>;
@@ -593,9 +673,15 @@ export type ItemLabelHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/
 const itemImagePath = decoded(zItemImagePath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `itemImage`.
+ * The request of `itemImage`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ItemImageInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof itemImagePath>['sku']>;
+        };
+    };
     out: {
         param: Validated<typeof itemImagePath>;
     };
@@ -614,9 +700,15 @@ export type ItemImageHandler<E extends Env = BlankEnv> = (c: Context<E, '/items/
 const reserveItemPath = decoded(zReserveItemPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `reserveItem`.
+ * The request of `reserveItem`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ReserveItemInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof reserveItemPath>['sku']>;
+        };
+    };
     out: {
         param: Validated<typeof reserveItemPath>;
     };
@@ -635,9 +727,15 @@ export type ReserveItemHandler<E extends Env = BlankEnv> = (c: Context<E, '/item
 const itemMetadataPath = decoded(zItemMetadataPath, raw => ({ sku: raw.sku }));
 
 /**
- * The validated request of `itemMetadata`.
+ * The request of `itemMetadata`: `in` is what a client sends, and `out` what
+ * `c.req.valid()` returns once it is validated.
  */
 export type ItemMetadataInput = {
+    in: {
+        param: {
+            sku: ParamText<Validated<typeof itemMetadataPath>['sku']>;
+        };
+    };
     out: {
         param: Validated<typeof itemMetadataPath>;
     };
@@ -777,12 +875,21 @@ export type RouteOptions<E extends Env = BlankEnv> = {
 };
 
 /**
- * Builds a Hono app that serves every operation of the API description with `handlers`.
- * Mount it with `app.route(basePath, createRoutes(handlers))`.
+ * The routes `createRoutes()` registers, as Hono's route schema: what a Hono RPC client
+ * sends to each, and the documented responses it can receive.
  */
-export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E>, options: RouteOptions<E> = {}): Hono<E> {
-    const app = new Hono<E>();
-    const middleware = options.middleware ?? (() => []);
+export type Routes = ToSchema<'get', '/health', BlankInput, DocumentedResponse<HealthResult>> & ToSchema<'get', '/items', SearchItemsInput, DocumentedResponse<SearchItemsResult>> & ToSchema<'post', '/items', PostItemsInput, DocumentedResponse<PostItemsResult>> & ToSchema<'get', '/items/featured', BlankInput, DocumentedResponse<FeaturedItemsResult>> & ToSchema<'get', '/items/:sku', GetItemInput, DocumentedResponse<GetItemResult>> & ToSchema<'options', '/items/:sku', ItemOptionsInput, DocumentedResponse<ItemOptionsResult>> & ToSchema<'patch', '/items/:sku', UpdateItemInput, DocumentedResponse<UpdateItemResult>> & ToSchema<'put', '/items/:sku', ReplaceItemInput, DocumentedResponse<ReplaceItemResult>> & ToSchema<'get', '/items/:sku/image', ItemImageInput, DocumentedResponse<ItemImageResult>> & ToSchema<'get', '/items/:sku/label', ItemLabelInput, DocumentedResponse<ItemLabelResult>> & ToSchema<'get', '/items/:sku/metadata', ItemMetadataInput, DocumentedResponse<ItemMetadataResult>> & ToSchema<'post', '/items/:sku/reservations', ReserveItemInput, DocumentedResponse<ReserveItemResult>>;
+
+/**
+ * Builds a Hono app that serves every operation of the API description with `handlers`.
+ * Mount it with `app.route(basePath, createRoutes(handlers))`. Its type carries `Routes`,
+ * so a Hono RPC client (`hc`) of an app that mounts it with a chained `route()` is typed.
+ */
+export function createRoutes<E extends Env = BlankEnv>(handlers: RouteHandlers<E>, options: RouteOptions<E> = {}): Hono<E, Routes> {
+    const app = new Hono<E, Routes>();
+    const middleware = options.middleware ?? function noMiddleware() {
+        return [];
+    };
     app.get('/health', every(...middleware(operations.health)), respond(handlers.health, { rules: { 200: { mediaTypes: ['text/plain'], headers: [] } } }));
     app.get('/items', every(...middleware(operations.searchItems)), sValidator('query', searchItemsQuery, rejectInvalid), sValidator('header', searchItemsHeaders, rejectInvalid), respond(handlers.searchItems, { mediaTypes: { 200: null, '4XX': 'application/problem+json' }, rules: { 200: {
                 mediaTypes: ['application/json'],
