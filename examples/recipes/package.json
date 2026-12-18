@@ -13,6 +13,7 @@
         "@hey-api/openapi-ts": "0.99.0",
         "@roonieone/hey-api-hono": "file:../..",
         "@types/bun": "^1.4.5",
+        "tsrs": "7.1.0-rc.5",
         "typescript": "^6.0.3",
         "wrangler": "^4.169.0"
     }

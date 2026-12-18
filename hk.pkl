@@ -29,8 +29,8 @@ local linters = new Mapping<String, Step> {
         glob = scripts
     }
 
-    // Type-aware through oxlint-tsgolint; `.oxlintrc.jsonc` holds the rules. The builtin passes
-    // `--deny-warnings`, so a "warn" rule blocks a commit too.
+    // Type-aware through tsrs-lint, which ships with tsrs; `.oxlintrc.jsonc` holds the rules. The
+    // builtin passes `--deny-warnings`, so a "warn" rule blocks a commit too.
     ["oxlint"] = (Builtins.ox_lint) {
         glob = scripts
     }

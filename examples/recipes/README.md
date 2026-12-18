@@ -9,7 +9,7 @@ mise run build          # at the repository root
 cd examples/recipes
 npm install
 npx openapi-ts          # writes src/generated/
-npx tsc --noEmit        # or any TypeScript 6+ checker
+npx tsrs                # TypeScript 7.1 through tsrs, or any TypeScript 6+ checker
 npx wrangler dev        # Cloudflare Workers, on http://localhost:8787
 bun src/bun.ts          # Bun, on http://localhost:3000
 ```
