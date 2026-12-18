@@ -28,7 +28,7 @@ Hey API Hono is a plugin for `@hey-api/openapi-ts`, published to npm as `@roonie
 ## Platform rules and preview
 
 - Node and pnpm come from Mise. Add tools as devDependencies and run them from a Mise task, never from `scripts` in `package.json`. A dependency that needs a lifecycle script fails the install until `allowBuilds` in `pnpm-workspace.yaml` allows or denies it; decide deliberately.
-- Hey API 0.99 imports the `typescript` package's compiler API at run time, which TypeScript 7 no longer ships, so `typescript` stays on 6.x for generation. Type checking uses `tsrs`, the TypeScript 7 port.
+- Hey API 0.99 imports the `typescript` package's compiler API at run time, which TypeScript 7 no longer ships, so `typescript` stays on 6.x for generation. Type checking uses `tsrs`, the Rust port of TypeScript 7.1, and Oxlint runs its type-aware rules through the `tsrs-lint` binary that comes with it.
 - Keep `dist/` ESM-only. Add a CommonJS build only for a named consumer that cannot use `require(esm)`, and verify it in `consumer/`.
 - `tsconfig.json` enables `isolatedDeclarations`, so every export needs an explicit type; Oxc generates the declarations from that. Document every export with TSDoc: tsdown copies it into `dist/index.d.ts`, where editors show it.
 - A change to anything exported from `src/index.ts`, or to the names, types or behavior of the generated module, is a public API change. Choose the change-file type by semantic versioning: removing or narrowing is `major`; adding is `minor`. While the version is `0.x`, Knope applies `major` as a minor bump and `minor` as a patch bump.

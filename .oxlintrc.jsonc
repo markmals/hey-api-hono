@@ -15,7 +15,7 @@
         "src/tests/fixtures/*/negative/**"
     ],
     "options": {
-        // Type-aware rules run through oxlint-tsgolint against tsconfig.json.
+        // Type-aware rules run through tsrs-lint (installed with tsrs) against tsconfig.json.
         "typeAware": true
     }
 }
